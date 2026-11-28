@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from backend.contratos import CONFIANZA_MIN_DIBUJO
+
 DIAMETRO_MONEDA_1EUR_MM = 23.25
 
 ZONAS = ("interior", "centro", "exterior")
@@ -213,7 +215,7 @@ def _filtrar_candidatos(mask: np.ndarray, forma, area_min_frac: float) -> list[n
 
 
 RADIO_MAX_FRAC = 0.3  # sin pista: la moneda no ocupa más del 60 % del lado corto de la foto
-CONFIANZA_MIN = 0.25  # con pista: por debajo, la medida no se da por buena (error de esa foto)
+CONFIANZA_MIN = CONFIANZA_MIN_DIBUJO  # con pista: por debajo, error de esa foto (contratos.py)
 CONFIANZA_MIN_SIN_PISTA = 0.5  # sin pista hay que ser más exigente: el fondo puede parecer una moneda
 
 
@@ -341,6 +343,13 @@ def medir_en_zona(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float) -> Med
         return None
     cx, cy, r, Q = ajuste
 
+    # La moneda de 1 € tiene DOS círculos: el borde y la unión aro dorado / centro plateado
+    # (al ~70 % del radio). Si hemos cogido el de dentro, la escala sale mal: si hay un
+    # círculo concéntrico ~1,43 veces mayor con borde suficiente, ese es el de verdad.
+    exterior = _ransac_circulo(P, 1.3 * r, 1.6 * r, (cx, cy), dmax=0.25 * r, iteraciones=800)
+    if exterior is not None and len(exterior[3]) >= 0.6 * len(Q) * 1.43:
+        cx, cy, r, Q = exterior
+
     # ¿Es de verdad una moneda? Forma: arco largo y bien alineado. Textura: relieve dentro.
     ang = np.degrees(np.arctan2(Q[:, 1] - cy, Q[:, 0] - cx))
     cobertura = len(np.unique((ang // 10).astype(int))) / 36
@@ -384,3 +393,4 @@ def medir_foto(ruta: str) -> MedidaMoneda | None:
     if not medidas:
         return None
     return max(medidas, key=lambda m: (m.confianza, m.radio_px))
+
