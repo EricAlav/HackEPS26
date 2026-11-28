@@ -62,13 +62,20 @@ def marcar_dano(img: np.ndarray, caja: list[int] | None) -> np.ndarray:
 def extraer_fotograma(ruta: Path, segundo: float, destino: Path, ancho_max: int = 1280,
                       inicio: float | None = None, fin: float | None = None,
                       caja: list[int] | None = None) -> bool:
-    """Guarda en `destino` (JPG) la foto del daño. Entre [segundo-0,6, segundo+0,6] (sin salir
-    de inicio/fin) elige el fotograma más nítido. False si no se puede leer el vídeo."""
+    """Guarda en `destino` (JPG) la foto del daño. False si no se puede leer el vídeo.
+
+    Con recuadro (caja), se usa el fotograma EXACTO de `segundo`: la caja es de ese
+    instante y, en una vuelta al coche, la cámara se mueve mucho en medio segundo
+    (visto en real: recuadros desplazados al coger otro fotograma).
+    Sin recuadro, entre [segundo-0,6, segundo+0,6] (sin salir de inicio/fin) se elige
+    el fotograma más nítido.
+    """
     cap = cv2.VideoCapture(str(ruta))
     try:
         a = max(0.0, segundo - 0.6, inicio if inicio is not None else 0.0)
         b = min(segundo + 0.6, fin if fin is not None else segundo + 0.6)
-        candidatos = [segundo] + ([float(t) for t in np.linspace(a, b, 7)] if b > a else [])
+        buscar = not caja and b > a
+        candidatos = [segundo] + ([float(t) for t in np.linspace(a, b, 7)] if buscar else [])
         mejor, nota = None, -1.0
         for t in candidatos:
             img = _leer(cap, t)

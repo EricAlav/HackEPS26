@@ -283,3 +283,18 @@ def test_instrucciones_piden_dudosos_y_no_copiar_por_simetria():
     from backend.nivel5_360.deteccion import INSTRUCCIONES_VIDEO
 
     assert "NO devuelvas la lista vacía" in INSTRUCCIONES_VIDEO and "simetría" in INSTRUCCIONES_VIDEO
+
+
+def test_con_recuadro_se_usa_el_fotograma_exacto(tmp_path, monkeypatch):
+    """La caja es del instante mejor_s: buscar otro fotograma más nítido la desplaza."""
+    from backend.nivel5_360 import fotogramas
+
+    leidos = []
+    original = fotogramas._leer
+    monkeypatch.setattr(fotogramas, "_leer", lambda cap, t: leidos.append(t) or original(cap, t))
+    ruta = video_sintetico(tmp_path / "v.mp4")
+    assert fotogramas.extraer_fotograma(ruta, 2.0, tmp_path / "con.jpg", inicio=1, fin=3, caja=[100, 100, 300, 300])
+    assert leidos == [2.0]
+    leidos.clear()
+    assert fotogramas.extraer_fotograma(ruta, 2.0, tmp_path / "sin.jpg", inicio=1, fin=3)
+    assert len(leidos) > 1  # sin caja sí busca el más nítido alrededor
