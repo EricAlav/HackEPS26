@@ -25,7 +25,7 @@ const MIN_RANURA = 1.3; // mm: menos que esto es superficie (ruido del escaneo)
 const MAX_RANURA = 12; // mm: más que esto no es una ranura (bordes, hombro, suelo)
 const VECINOS_MIN = 12; // puntos de ranura alrededor para no ser una mota suelta
 const DESCENTRADO_MAX = 6; // mm: si la goma alta queda toda a un lado, es el hombro, no una ranura
-const TAMANO_MAX_TROZO = 350; // mm: más grande es la rueda entera, no un trozo de banda
+const TAMANO_MAX_TROZO = 500; // mm: más grande es la rueda entera, no un trozo de banda
 const MARGEN_BORDE = 6; // mm: cerca del borde del escaneo la hondura no es fiable
 const LARGO_MIN_RANURA = 25; // mm: más corto no es una ranura de las que miden el desgaste
 
@@ -553,6 +553,8 @@ function resumirRanuras() {
   if (!ranuras.length) return [];
   const ref = ranuras.reduce((a, b) => (b.largo > a.largo ? b : a)).travesia;
   ranuras = ranuras.filter((r) => Math.abs(r.travesia.dot(ref)) > 0.8); // solo las que van a lo largo
+  const mayor = Math.max(...ranuras.map((r) => r.us.length));
+  ranuras = ranuras.filter((r) => r.us.length >= 0.08 * mayor); // trozos sueltos (cortes, motas)
   for (const r of ranuras) r.pos = r.c.dot(ref);
   ranuras.sort((a, b) => a.pos - b.pos);
   const juntas = [];
@@ -756,3 +758,6 @@ cargarLista().catch((e) => {
   console.error(e);
   estado("No se ha podido conectar con el servidor.");
 });
+
+// Para depurar desde la consola del navegador (no lo usa la página).
+window.visor3d = { datos: () => datos, prof: () => prof };
