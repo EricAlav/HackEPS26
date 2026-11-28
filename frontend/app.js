@@ -15,6 +15,19 @@ const OBJETIVO_SEG = { vehiculo: 180, neumatico: 60 };
 const CLAVE_LOCAL = "rodi_inspeccion";
 const SONDEO_MS = 2000;
 
+// Iconos de línea (SVG, sin emojis): toman el color del texto (currentColor).
+const svg = (cuerpo, clase = "ico") =>
+  `<svg class="${clase}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cuerpo}</svg>`;
+const ICONO = {
+  neumatico: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>', "ico grande"),
+  coche: svg('<path d="M3 13l2-5a2 2 0 0 1 1.9-1.4h10.2A2 2 0 0 1 19 8l2 5v4a1 1 0 0 1-1 1h-1M3 13v4a1 1 0 0 0 1 1h1M3 13h18M9 18h6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>', "ico grande"),
+  camara: svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>'),
+  video: svg('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>'),
+  linterna: svg('<path d="M9 2h6v5l-2 3v12h-2V10L9 7z"/><path d="M12 13v2"/>'),
+  aviso: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>'),
+  ok: svg('<path d="M5 12l5 5L20 7"/>'),
+};
+
 // Plantilla de la banda (proporciones de la foto final; r respecto al ANCHO). Acordado con VISION.
 const PLANTILLA = { x: 0.5, y: 0.5, r: 0.125 }; // = PistaMoneda del contrato (x, r: ancho; y: alto)
 const LINEA_GOMA = 0.6; // la línea "borde de la goma" va a y + 0.6·r (justo encima del borde de abajo)
@@ -34,7 +47,7 @@ const TEXTO_FOTO = {
     pasos: [
       "Esta foto va <b>sin moneda</b>. Agáchate a la altura de la rueda.",
       "Encaja las letras grandes (p. ej. <b>205/55 R16 91V</b>) en el recuadro.",
-      "¿No se leen? Enciende la linterna 🔦 e ilumina de lado.",
+      "¿No se leen? Enciende la linterna e ilumina de lado.",
     ],
   },
   ...Object.fromEntries(Object.entries(RANURA).map(([tipo, ranura]) => [tipo, {
@@ -236,7 +249,7 @@ async function subirConReintentos(paso, archivoOPromesa, moneda = null) {
       const motivo = esBanda(paso) && motivoRepetir(paso.pos, paso.foto);
       if (motivo && !["resumen", "resultado"].includes(pasos[estado.paso].tipo)) {
         vibrar([80, 60, 80]);
-        mostrarAviso(paso, `⚠ ${h(motivo)}`, true);
+        mostrarAviso(paso, `${ICONO.aviso} ${h(motivo)}`, true);
       }
       refrescar();
       programarSondeo();
@@ -282,11 +295,11 @@ function trasCaptura(p, archivo, moneda) {
   const destino = volverA ?? pasos.indexOf(p) + 1;
   volverA = null;
   const sig = pasos[destino];
-  if (sig && !["foto", "video"].includes(sig.tipo)) { mostrarAviso(p, `✓ ${h(nombreCaptura(p))}`, false); return irAlFinal(); }
+  if (sig && !["foto", "video"].includes(sig.tipo)) { mostrarAviso(p, `${ICONO.ok} ${h(nombreCaptura(p))}`, false); return irAlFinal(); }
   irA(destino);
   const d = document.getElementById("destello"); // "clic" visual en el visor de la foto siguiente
   if (d) { d.classList.remove("activo"); void d.offsetWidth; d.classList.add("activo"); }
-  mostrarAviso(p, `✓ ${h(nombreCaptura(p))}`, false);
+  mostrarAviso(p, `${ICONO.ok} ${h(nombreCaptura(p))}`, false);
 }
 
 // Aviso flotante con botón "Repetir". Los avisos de foto mala duran más.
@@ -413,10 +426,10 @@ function vistaInicio() {
     <p class="paso">Revisión de entrada</p>
     <h1>¿Qué vas a revisar?</h1>
     <button class="opcion" id="modo-neumatico">
-      <span class="icono">🛞</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
+      <span class="icono">${ICONO.neumatico}</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
     </button>
     <button class="opcion" id="modo-vehiculo">
-      <span class="icono">🚗</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
+      <span class="icono">${ICONO.coche}</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
     </button>
     <label class="campo">Matrícula <small>(opcional)</small>
       <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="${h(estado.matricula)}">
@@ -455,14 +468,14 @@ function vistaFoto(p) {
       <div class="acciones camara">
         <button class="boton secundario" id="atras" aria-label="Paso anterior">←</button>
         <button class="disparador" id="disparar" aria-label="Hacer foto"></button>
-        ${tieneLinterna() ? `<button class="boton secundario ${camara.linterna ? "encendida" : ""}" id="linterna" aria-label="Linterna">🔦</button>` : `<span class="hueco"></span>`}
+        ${tieneLinterna() ? `<button class="boton secundario ${camara.linterna ? "encendida" : ""}" id="linterna" aria-label="Linterna">${ICONO.linterna}</button>` : `<span class="hueco"></span>`}
       </div>`;
   }
   const esquema = estado.modo === "vehiculo" && p.foto === "flanco" ? esquemaCoche(p.pos) : esBanda(p) ? esquemaBanda(p.foto) : "";
   return `${cabeceraFoto(p)}${aviso}${esquema}${instrucciones}
     <div class="acciones">
       <button class="boton secundario" id="atras" aria-label="Paso anterior">←</button>
-      <label class="boton">📷 Hacer foto<input type="file" id="captura" accept="image/*" capture="environment"></label>
+      <label class="boton">${ICONO.camara} Hacer foto<input type="file" id="captura" accept="image/*" capture="environment"></label>
     </div>`;
 }
 
@@ -489,7 +502,7 @@ function vistaVideo() {
     </ol>
     <div class="acciones">
       <button class="boton secundario" id="saltar-video">Saltar</button>
-      <label class="boton">🎥 Grabar<input type="file" id="captura" accept="video/*" capture="environment"></label>
+      <label class="boton">${ICONO.video} Grabar<input type="file" id="captura" accept="video/*" capture="environment"></label>
     </div>`;
 }
 
@@ -534,7 +547,7 @@ function vistaResultado() {
   return `
     <p class="paso">Resultado</p>
     <h1>${tarjeta ? "Estado del neumático" : "Analizando…"}</h1>
-    <div id="zona-resultado">${tarjeta || `<div class="tarjeta cargando"><div class="rueda-gira">🛞</div><p>Midiendo el dibujo…</p></div>`}</div>
+    <div id="zona-resultado">${tarjeta || `<div class="tarjeta cargando"><div class="spinner" role="progressbar" aria-label="Midiendo"></div><p>Midiendo el dibujo…</p></div>`}</div>
     ${avisos.length ? `<div class="tarjeta avisos"><h3>A tener en cuenta</h3><ul>${avisos.map((a) => `<li>${h(a)}</li>`).join("")}</ul></div>` : ""}
     ${repetir.length ? `<h2>${repetir.length === 1 ? "Repite esta foto" : `Repite estas ${repetir.length} fotos`}</h2>
       <ul class="repetir">${repetir.map((f) => `<li><button data-clave="DI-${f}">
@@ -553,7 +566,7 @@ function vistaInforme() {
   return `
     <p class="paso">Informe${inf.matricula ? ` · ${h(inf.matricula)}` : ""}</p>
     <h1>Estado del vehículo</h1>
-    ${total ? `<p class="nota">Revisión hecha en <b>${mmss(total)}</b>${total <= OBJETIVO_SEG.vehiculo ? " ✓" : ""}.</p>` : ""}
+    ${total ? `<p class="nota">Revisión hecha en <b>${mmss(total)}</b>${total <= OBJETIVO_SEG.vehiculo ? ` ${ICONO.ok}` : ""}.</p>` : ""}
     ${inf.analizando ? `<div class="aviso">Aún se están analizando fotos; el informe se actualiza solo.</div>` : ""}
     ${cli?.recomendaciones?.length ? `<div class="tarjeta destacada"><h3>Recomendación</h3><ul>${cli.recomendaciones.map((r) => `<li>${h(r)}</li>`).join("")}</ul></div>` : ""}
     ${cli?.resumen ? `<p>${h(cli.resumen)}</p>` : ""}
