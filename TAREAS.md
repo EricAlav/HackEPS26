@@ -9,7 +9,7 @@
 
 ## Tareas
 - [hecho] LIDER-1 Entorno (requirements.txt), `backend/contratos.py` con las entradas/salidas de cada nivel → modelos pydantic + firmas por nivel, stubs en `backend/nivelN_*/`, semáforo compartido y tests (`pytest`).
-- [ ] LIDER-2 Nivel 1: parser del código del flanco (tablas de índice de carga y velocidad, DOT → antigüedad) + tests
+- [hecho] LIDER-2 Nivel 1: parser del código del flanco (tablas de índice de carga y velocidad, DOT → antigüedad) + tests → `parsear_codigo()` tolerante (ZR, C, XL, doble índice, (Y), llanta 17,5, DOT en el texto), LI 0-150, 25 tests.
 - [ ] LIDER-3 `eval/run.py`: imágenes → JSON por elemento (formato: PENDIENTE de confirmar con RODI)
 - [ ] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 €
 - [ ] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`)
