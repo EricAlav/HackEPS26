@@ -8,10 +8,10 @@ Reto de **Rodi Motor Services** · HackEPS 2026 (10ª edición) · Universitat d
 
 | Nivel | Qué hace | Puntos | Estado |
 |---|---|---|---|
-| 1 · Descifra el código | Interpreta el código del neumático a partir del texto (`205/55 R16 91V`, DOT) | 100 | ⏳ |
-| 2 · Lee el flanco | Extrae los datos del neumático a partir de una foto real del flanco | 200 | ⏳ |
-| 3 · ¿Cuánto dibujo queda? | Mide la profundidad del dibujo (interior, centro, exterior) | 300 | ⏳ |
-| 4 · Informe para el cliente | Estado de los 4 neumáticos + recomendaciones | 200 | ⏳ |
+| 1 · Descifra el código | Interpreta el código del neumático a partir del texto (`205/55 R16 91V`, DOT) | 100 | ✅ |
+| 2 · Lee el flanco | Extrae los datos del neumático a partir de una foto real del flanco (Claude o Gemini + validación con el nivel 1) | 200 | 🟡 falta probar con fotos reales |
+| 3 · ¿Cuánto dibujo queda? | Mide la profundidad del dibujo (interior, centro, exterior) con una moneda de 1 € | 300 | 🟡 falta medir el error con fotos reales |
+| 4 · Informe para el cliente | Estado de los 4 neumáticos + recomendaciones por eje | 200 | ✅ |
 | 5 · La vuelta de 360° | Detecta y localiza daños y genera la ficha de entrada al taller | 400 | ⏳ |
 
 ## Estructura
@@ -38,9 +38,20 @@ Windows (PowerShell), Python 3.11+:
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env      # y poned vuestra API key
+Copy-Item .env.example .env      # y poned vuestra API key (ver abajo)
 python -m pytest                 # tests
+uvicorn backend.app_movil:app --host 0.0.0.0 --port 8000   # web móvil
 ```
+
+Variables del `.env` (el `.env` nunca se sube a git):
+
+| Variable | Para qué |
+|---|---|
+| `RODI_PROVEEDOR_VISION` | `gemini` o `claude`: qué API lee el flanco (nivel 2) |
+| `GEMINI_API_KEY` | Clave de Google AI Studio (capa gratuita), si se usa Gemini |
+| `ANTHROPIC_API_KEY` | Clave de Anthropic, si se usa Claude |
+
+Sin ninguna clave todo funciona menos la lectura automática del flanco, que devuelve un error controlado. Los niveles 1, 3 y 4 no usan ninguna API.
 
 Los contratos entre módulos (entradas/salidas de cada nivel) están en `backend/contratos.py`.
 
@@ -58,11 +69,13 @@ python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta
 - En PowerShell usad `--salida` en vez de `> fichero`, porque PowerShell 5.1 guarda la redirección en UTF-16.
 - Formato de salida **provisional**: lista de `{id, nivel, ok, resultado, error}`. Está pendiente de confirmar con RODI y se cambia en `a_salida()` de `eval/run.py`.
 
-_(Completar a medida que avancemos.)_
-
 ## Servicios utilizados
 
-- _(Por ejemplo: API de Claude / OpenAI / Gemini para visión; OpenCV; FastAPI.)_
+- **API de visión para leer el flanco (nivel 2):** Gemini (Google, capa gratuita) o Claude (Anthropic), a elegir con `RODI_PROVEEDOR_VISION`. Es el único servicio externo.
+- **OpenCV + NumPy** (local): medida de la profundidad con la moneda de 1 € (nivel 3) y realce de la foto del flanco.
+- **FastAPI + Uvicorn** (local): backend y web móvil.
+- **pydantic**: contratos entre módulos y salida estructurada del modelo de visión.
+- Los niveles 1 (tablas de índice de carga y velocidad, DOT) y 4 (informe) son código propio sin servicios externos.
 
 ## Equipo
 
