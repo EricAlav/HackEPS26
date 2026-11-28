@@ -10,3 +10,4 @@ anthropic
 google-genai
 pytest
 httpx
+cryptography
