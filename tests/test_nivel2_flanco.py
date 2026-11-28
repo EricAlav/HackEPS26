@@ -90,7 +90,7 @@ def _jpg(h=3000, w=4000):
 
 def test_leer_flanco_con_cliente_falso():
     cli = ClienteFalso(LecturaModelo(medida="205/55R16 91V", dot_fecha="3423", legible=True))
-    r = leer_flanco(_jpg(), client=cli)
+    r = leer_flanco(_jpg(), client=cli, proveedor="claude")
     assert r.codigo is not None and r.confianza > 0
     imagenes = [b for b in cli.peticion["messages"][0]["content"] if b["type"] == "image"]
     assert len(imagenes) == 2  # original + realzada
@@ -99,5 +99,5 @@ def test_leer_flanco_con_cliente_falso():
 def test_leer_flanco_no_lanza():
     assert leer_flanco(b"").errores
     assert leer_flanco(b"basura").errores
-    r = leer_flanco(_jpg(100, 100), client=ClienteFalso(error=RuntimeError("sin red")))
+    r = leer_flanco(_jpg(100, 100), client=ClienteFalso(error=RuntimeError("sin red")), proveedor="claude")
     assert "sin red" in r.errores[0]
