@@ -144,3 +144,43 @@ def test_lista_de_modelos_desde_el_env(monkeypatch):
     assert modelos_configurados() == ["x", "y"]
     monkeypatch.delenv("GEMINI_VISION_MODEL")
     assert modelos_configurados() == MODELOS_GEMINI and not any("2.5" in m for m in MODELOS_GEMINI)
+
+
+class ReadTimeout(Exception):
+    """Como httpx.ReadTimeout: sin código HTTP."""
+
+
+def test_peticion_colgada_pasa_al_siguiente_modelo_sin_reintentar(monkeypatch):
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b")
+    llamadas = []
+
+    def generar(model, **kw):
+        llamadas.append(model)
+        if model == "a":
+            raise ReadTimeout("timed out")
+        return SimpleNamespace(text=BUENA.model_dump_json())
+
+    cli = SimpleNamespace(models=SimpleNamespace(generate_content=generar))
+    esperas = []
+    assert pedir_lectura_gemini(_img(), client=cli, esperar=esperas.append) is not None
+    assert llamadas == ["a", "b"] and esperas == []
+
+
+def test_cliente_real_se_crea_con_timeout(monkeypatch):
+    from google import genai
+
+    from backend.nivel2_flanco import gemini_vision
+
+    creado = {}
+
+    class ClienteEspia:
+        def __init__(self, **kw):
+            creado.update(kw)
+            self.models = SimpleNamespace(generate_content=lambda **k: SimpleNamespace(text=BUENA.model_dump_json()))
+
+    monkeypatch.setattr(genai, "Client", ClienteEspia)
+    monkeypatch.setattr(gemini_vision, "_cargar_env", lambda: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+    monkeypatch.setenv("GEMINI_TIMEOUT_S", "12")
+    assert pedir_lectura_gemini(_img()) is not None
+    assert creado["http_options"].timeout == 12000
