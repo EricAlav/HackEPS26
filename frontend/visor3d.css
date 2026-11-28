@@ -1,0 +1,64 @@
+/* Visor 3D de la rueda (visor3d.html) */
+body.visor3d .marca { color: inherit; text-decoration: none; }
+.titulo-barra { font-weight: 600; opacity: .85; }
+.v3-main { max-width: 900px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.v3-fila { display: flex; gap: 8px; }
+.v3-fila select {
+  flex: 1; min-width: 0; font: inherit; padding: 10px; border-radius: var(--radio);
+  border: 2px solid #d5dbe7; background: #fff; color: var(--texto);
+}
+.v3-subir { margin: 0; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; }
+.v3-escena {
+  position: relative; height: min(62vh, 560px); border-radius: var(--radio); overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #3a4255 0%, #151a24 75%); touch-action: none;
+}
+.v3-escena canvas { display: block; width: 100%; height: 100%; }
+.v3-estado {
+  position: absolute; inset: auto 12px 12px 12px; color: #fff; background: rgba(0,0,0,.55);
+  padding: 8px 12px; border-radius: 10px; font-size: .95rem; pointer-events: none;
+}
+.v3-estado:empty { display: none; }
+.v3-lectura {
+  position: absolute; top: 12px; left: 12px; right: 12px; background: rgba(255,255,255,.95);
+  color: var(--texto); border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
+  border-left: 8px solid var(--gris); pointer-events: none;
+}
+.v3-lectura b { font-size: 1.6rem; }
+.v3-controles { display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-boton {
+  flex: 1 1 auto; font: inherit; font-weight: 600; padding: 10px 12px; border-radius: 999px;
+  border: 2px solid var(--azul); background: #fff; color: var(--azul); cursor: pointer;
+}
+.v3-boton.activo { background: var(--azul); color: #fff; }
+.v3-boton:disabled { opacity: .45; cursor: default; }
+.v3-leyenda {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; background: #fff;
+  border-radius: var(--radio); padding: 10px 14px; font-size: .95rem;
+}
+.v3-leyenda[hidden] { display: none; }
+.v3-leyenda b { width: 100%; }
+.v3-leyenda i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
+.v3-leyenda small { width: 100%; color: var(--gris); }
+.v3-ayuda { margin: 0; }
+.v3-volver {
+  color: #fff; text-decoration: none; font-weight: 700; padding: 6px 12px;
+  border: 2px solid rgba(255,255,255,.7); border-radius: 999px;
+}
+.v3-volver:active { background: rgba(255,255,255,.2); }
+.v3-resumen {
+  background: #fff; border-radius: var(--radio); padding: 12px 14px; border-left: 10px solid var(--gris);
+  box-shadow: 0 1px 3px rgba(16,24,40,.08);
+}
+.v3-resumen[hidden] { display: none; }
+.v3-resumen p { margin: 6px 0; }
+.v3-resumen small { color: var(--gris); display: block; margin-top: 6px; }
+.v3-res-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.v3-res-cab b { font-size: 2.2rem; line-height: 1; }
+.v3-res-cab span { font-size: 1.2rem; font-weight: 700; }
+.v3-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.v3-chip {
+  display: flex; flex-direction: column; padding: 6px 10px; border-radius: 10px;
+  border: 3px solid var(--gris); font-size: .85rem; color: var(--gris);
+}
+.v3-chip b { font-size: 1.15rem; color: var(--texto); }
+.v3-nota { color: var(--ambar); font-weight: 600; }

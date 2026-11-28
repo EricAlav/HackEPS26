@@ -26,6 +26,7 @@ const ICONO = {
   linterna: svg('<path d="M9 2h6v5l-2 3v12h-2V10L9 7z"/><path d="M12 13v2"/>'),
   aviso: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>'),
   ok: svg('<path d="M5 12l5 5L20 7"/>'),
+  cubo: svg('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>', "ico grande"),
 };
 
 // Plantilla de la banda (proporciones de la foto final; r respecto al ANCHO). Acordado con VISION.
@@ -431,6 +432,9 @@ function vistaInicio() {
     <button class="opcion" id="modo-vehiculo">
       <span class="icono">${ICONO.coche}</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
     </button>
+    <a class="opcion" id="ver-3d" href="visor3d.html">
+      <span class="icono">${ICONO.cubo}</span><span><b>Ver la rueda en 3D</b><br><small>Escaneo con Scaniverse: girarla con el dedo y ver las ranuras y sus mm</small></span>
+    </a>
     <label class="campo">Matrícula <small>(opcional)</small>
       <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="${h(estado.matricula)}">
     </label>

@@ -132,6 +132,7 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
   border: 2px solid var(--borde); border-radius: var(--radio); box-shadow: 0 1px 3px rgba(16,24,40,.08);
 }
 .opcion:active, .opcion:focus-visible { border-color: var(--amarillo); outline: none; box-shadow: 0 0 0 3px rgba(246, 208, 0, .35); }
+a.opcion { text-decoration: none; box-sizing: border-box; }
 .opcion:disabled { opacity: .5; }
 .opcion b { font-family: var(--fuente-titulos); font-size: 1.2rem; }
 .opcion small, .campo small { color: var(--gris); }
