@@ -74,6 +74,10 @@ LIMITE_LEGAL_MM = 1.6
 LIMITE_CAMBIAR_MM = 3.0
 LIMITE_PLANIFICAR_MM = 4.0
 
+# Nivel 3: por debajo de esta confianza, la medida de una foto no se da por buena
+# (error «medida poco fiable»). Mismo listón en el nivel 3, en el informe (nivel 4) y en la app.
+CONFIANZA_MIN_DIBUJO = 0.3
+
 
 def estado_por_profundidad(mm: float) -> Estado:
     """Semáforo compartido por los niveles 3 y 4.

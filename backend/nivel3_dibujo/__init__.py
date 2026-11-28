@@ -43,11 +43,34 @@ def _mejor(medidas: list[MedidaMoneda]) -> MedidaMoneda | None:
     return max(medidas, key=lambda m: (m.confianza, m.radio_px)) if medidas else None
 
 
+# La pista nunca es exacta (plantilla, toques…) y el dedo que sujeta la moneda puede
+# despistar al ajuste del círculo: se mide con la pista algo variada y se toma la MEDIANA.
+VARIACIONES_PISTA = ((1.0, 0.0, 0.0), (0.85, 0.0, 0.0), (1.15, 0.0, 0.0),
+                     (1.0, -0.15, 0.0), (1.0, 0.15, 0.0))  # (factor de radio, desplazamiento x en radios, y)
+
+
+def _medir_robusto(img: np.ndarray, x: float, y: float, r: float) -> MedidaMoneda | None:
+    validas, invalidas = [], []
+    for fr, dx, dy in VARIACIONES_PISTA:
+        m = medir_en_zona(img, x + dx * r, y + dy * r, r * fr)
+        if m is not None:
+            (validas if m.valida else invalidas).append(m)
+    nada = len(VARIACIONES_PISTA) - len(validas) - len(invalidas)
+    if nada > len(validas) + len(invalidas):  # en la mayoría no aparece ninguna moneda
+        return None
+    if validas and len(validas) >= len(invalidas):
+        validas.sort(key=lambda m: m.profundidad_mm)
+        return validas[len(validas) // 2]
+    if invalidas:  # la mayoría dice que no se puede medir: el motivo más repetido
+        return max(invalidas, key=lambda m: sum(a.avisos[:1] == m.avisos[:1] for a in invalidas))
+    return None
+
+
 def _medir_una(img: np.ndarray, pista: PistaMoneda | None) -> tuple[MedidaMoneda | None, str | None]:
     """Una foto → (medida buena, None) o (None, motivo del error)."""
     if pista is not None:
         alto, ancho = img.shape[:2]
-        m = medir_en_zona(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
+        m = _medir_robusto(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
         if m is None:
             return None, NO_ESTA_EN_PLANTILLA
         if not m.valida:
