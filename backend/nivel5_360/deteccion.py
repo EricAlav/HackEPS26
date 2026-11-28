@@ -6,6 +6,7 @@ momento en que se ve. Luego se extrae de ahí la foto del daño (fotogramas.py).
 """
 from __future__ import annotations
 
+import logging
 import mimetypes
 import os
 import time
@@ -17,7 +18,10 @@ from backend.contratos import Seguridad
 from backend.contratos import ZonaCoche
 
 TIMEOUT_VIDEO_S = 120  # por petición (un vídeo tarda más que una foto)
-MAX_INLINE_BYTES = 18 * 1024 * 1024  # por encima, se sube con la Files API
+LIMITE_TOTAL_S = 240  # todo el análisis, sumando modelos y reintentos (GEMINI_LIMITE_VIDEO_S)
+MAX_INLINE_BYTES = 18 * 1024 * 1024  # por encima, se sube con la Files API (y se borra al acabar)
+
+log = logging.getLogger("nivel5.deteccion")
 
 
 class DanoVideo(BaseModel):
@@ -56,31 +60,59 @@ Reglas:
 - Escribe en castellano."""
 
 
-def _parte_video(client, ruta: Path):
-    """El vídeo como parte del mensaje: en línea si es pequeño; si no, por la Files API."""
-    from google.genai import types
-
-    mime = mimetypes.guess_type(ruta.name)[0] or "video/mp4"
+def _mime(ruta: Path) -> str:
     if ruta.suffix.lower() == ".mov":
-        mime = "video/quicktime"
-    if ruta.stat().st_size <= MAX_INLINE_BYTES:
-        return types.Part.from_bytes(data=ruta.read_bytes(), mime_type=mime)
-    fichero = client.files.upload(file=str(ruta), config={"mime_type": mime})
-    for _ in range(60):  # Gemini procesa el vídeo antes de poder usarlo
+        return "video/quicktime"
+    return mimetypes.guess_type(ruta.name)[0] or "video/mp4"
+
+
+def _esperar_procesado(client, fichero, limite_s: float, esperar=time.sleep):
+    """Gemini procesa el vídeo subido antes de poder usarlo."""
+    inicio = time.monotonic()
+    while True:
         estado = getattr(getattr(fichero, "state", None), "name", "ACTIVE")
         if estado == "ACTIVE":
             return fichero
         if estado == "FAILED":
             raise RuntimeError("Gemini no ha podido procesar el vídeo")
-        time.sleep(2)
+        if time.monotonic() - inicio > limite_s:
+            raise TimeoutError("Gemini tarda demasiado en procesar el vídeo")
+        esperar(2)
         fichero = client.files.get(name=fichero.name)
-    raise TimeoutError("Gemini tarda demasiado en procesar el vídeo")
+
+
+def limite_total_s() -> float:
+    """Tiempo máximo de TODO el análisis de un vídeo (para que la app no espere minutos y minutos)."""
+    try:
+        return max(30.0, float(os.getenv("GEMINI_LIMITE_VIDEO_S", LIMITE_TOTAL_S)))
+    except ValueError:
+        return float(LIMITE_TOTAL_S)
 
 
 def detectar_en_video(ruta: Path, client=None) -> LecturaVideo | None:
-    """Vídeo → lo que ve Gemini (con respaldo de modelos y reintentos). Puede lanzar."""
+    """Vídeo → lo que ve Gemini (con respaldo de modelos y reintentos). Puede lanzar.
+
+    Si el vídeo es grande y se sube con la Files API, se BORRA de Google al terminar
+    (vaya bien o mal): son datos del cliente y no deben quedarse allí.
+    """
+    from google.genai import types
+
     from backend.nivel2_flanco.gemini_vision import crear_cliente, generar_estructurado
 
+    ruta = Path(ruta)
     client = client or crear_cliente(timeout=float(os.getenv("GEMINI_TIMEOUT_VIDEO_S", TIMEOUT_VIDEO_S)))
-    contenido = [_parte_video(client, Path(ruta)), INSTRUCCIONES_VIDEO]
-    return generar_estructurado(client, contenido, LecturaVideo)
+    limite = limite_total_s()
+    subido = None
+    try:
+        if ruta.stat().st_size <= MAX_INLINE_BYTES:
+            parte = types.Part.from_bytes(data=ruta.read_bytes(), mime_type=_mime(ruta))
+        else:
+            subido = client.files.upload(file=str(ruta), config={"mime_type": _mime(ruta)})
+            parte = _esperar_procesado(client, subido, limite_s=min(120.0, limite))
+        return generar_estructurado(client, [parte, INSTRUCCIONES_VIDEO], LecturaVideo, limite_s=limite)
+    finally:
+        if subido is not None:
+            try:
+                client.files.delete(name=subido.name)
+            except Exception as e:  # noqa: BLE001 - que no tape el error principal
+                log.warning("no se ha podido borrar el vídeo subido a Gemini (%s): %s", subido.name, e)

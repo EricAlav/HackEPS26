@@ -189,3 +189,63 @@ def test_nombre_de_foto_seguro_aunque_el_video_tenga_mayusculas_y_espacios(tmp_p
     f = construir_ficha(LECTURA, ruta)
     assert f.desperfectos[0].fotograma == "n5_img_1234_copia_01.jpg"
     assert (tmp_path / f.desperfectos[0].fotograma).exists()
+
+
+# ------------------------------------- vídeos grandes (Files API) y tiempo máximo
+
+
+class GeminiConFicheros(GeminiVideoFalso):
+    """Además de generar, sube/procesa/borra ficheros como la Files API."""
+
+    def __init__(self, salida=None, error=None):
+        super().__init__(salida, error)
+        self.borrados, self.subidos = [], []
+        self.files = SimpleNamespace(upload=self._subir, get=self._get, delete=self._borrar)
+
+    def _subir(self, file, config):
+        self.subidos.append(file)
+        return SimpleNamespace(name="files/abc", state=SimpleNamespace(name="PROCESSING"))
+
+    def _get(self, name):
+        return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+    def _borrar(self, name):
+        self.borrados.append(name)
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("sin red")])
+def test_video_grande_se_sube_y_se_borra_siempre(tmp_path, monkeypatch, error):
+    from backend.nivel5_360 import deteccion
+
+    monkeypatch.setattr(deteccion, "MAX_INLINE_BYTES", 0)  # cualquier vídeo cuenta como grande
+    monkeypatch.setattr(deteccion.time, "sleep", lambda s: None)
+    ruta = video_sintetico(tmp_path / "grande.mp4")
+    cli = GeminiConFicheros(LECTURA, error=error)
+    f = analizar_video(ruta, client=cli)
+    assert cli.subidos == [str(ruta)] and cli.borrados == ["files/abc"]
+    assert bool(f.errores) == (error is not None)
+
+
+def test_limite_total_corta_aunque_queden_modelos(monkeypatch):
+    from backend.nivel2_flanco.gemini_vision import LimiteSuperado, generar_estructurado
+
+    class Saturado(Exception):
+        code = 503
+
+    def generar(**kw):
+        raise Saturado("high demand")
+
+    t = iter(range(0, 10_000, 100))  # cada consulta al reloj avanza 100 s
+    cli = SimpleNamespace(models=SimpleNamespace(generate_content=generar))
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b,c")
+    with pytest.raises(LimiteSuperado):
+        generar_estructurado(cli, ["x"], LecturaVideo, esperar=lambda s: None, limite_s=250, reloj=lambda: next(t))
+
+
+def test_limite_total_configurable(monkeypatch):
+    from backend.nivel5_360.deteccion import limite_total_s
+
+    monkeypatch.setenv("GEMINI_LIMITE_VIDEO_S", "90")
+    assert limite_total_s() == 90
+    monkeypatch.setenv("GEMINI_LIMITE_VIDEO_S", "5")
+    assert limite_total_s() == 30  # mínimo razonable

@@ -116,10 +116,19 @@ def crear_cliente(timeout: float | None = None):
     return genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int((timeout or timeout_s()) * 1000)))
 
 
+class LimiteSuperado(TimeoutError):
+    """Se ha agotado el tiempo TOTAL del análisis (sumando modelos y reintentos)."""
+
+
 def generar_estructurado(client, contenido: list, esquema, modelo: str | None = None,
-                         esperar: Callable[[float], None] | None = None):
+                         esperar: Callable[[float], None] | None = None,
+                         limite_s: float | None = None, reloj: Callable[[], float] = time.monotonic):
     """Llama a Gemini pidiendo JSON con el esquema pydantic dado, con respaldo de modelos
-    y reintentos (lo usan los niveles 2 y 5). None si responde vacío."""
+    y reintentos (lo usan los niveles 2 y 5). None si responde vacío.
+
+    limite_s: tiempo total máximo; antes de cada intento se comprueba y, si se ha
+    pasado, se para con LimiteSuperado (en vez de seguir probando modelos).
+    """
     from google.genai import types
 
     config = types.GenerateContentConfig(
@@ -127,9 +136,13 @@ def generar_estructurado(client, contenido: list, esquema, modelo: str | None = 
         response_schema=esquema,
         temperature=0.1,
     )
+    inicio = reloj()
     ultimo: Exception | None = None
     for nombre in ([modelo] if modelo else modelos_configurados()):
         for intento in range(REINTENTOS_POR_MODELO + 1):
+            if limite_s is not None and reloj() - inicio > limite_s:
+                raise LimiteSuperado(f"se ha superado el tiempo máximo de {limite_s:.0f} s "
+                                     f"(último error: {type(ultimo).__name__}: {ultimo})")
             try:
                 resp = client.models.generate_content(model=nombre, contents=contenido, config=config)
             except Exception as e:  # noqa: BLE001 - decidimos por el código HTTP
