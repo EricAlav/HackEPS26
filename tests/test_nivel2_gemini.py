@@ -72,3 +72,75 @@ def test_selector_de_proveedor(monkeypatch, valor, esperado):
     else:
         monkeypatch.setenv("RODI_PROVEEDOR_VISION", valor)
     assert proveedor_vision() == esperado
+
+
+# ----------------------------------------------- robustez: 404, 503, 429 y respaldo
+
+
+class ErrorApi(Exception):
+    def __init__(self, code):
+        super().__init__(f"error {code}")
+        self.code = code
+
+
+class GeminiConFallos:
+    """Responde según el modelo: lista de códigos de error a lanzar antes de contestar bien."""
+
+    def __init__(self, fallos: dict[str, list[int]]):
+        self.fallos = {k: list(v) for k, v in fallos.items()}
+        self.llamadas: list[str] = []
+        self.models = SimpleNamespace(generate_content=self._generar)
+
+    def _generar(self, model, **kw):
+        self.llamadas.append(model)
+        pendientes = self.fallos.get(model, [])
+        if pendientes:
+            raise ErrorApi(pendientes.pop(0))
+        return SimpleNamespace(text=BUENA.model_dump_json())
+
+
+def _img():
+    return np.zeros((200, 200, 3), np.uint8)
+
+
+def test_modelo_que_no_existe_pasa_al_siguiente(monkeypatch):
+    monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
+    cli = GeminiConFallos({"gemini-3.6-flash": [404]})
+    assert pedir_lectura_gemini(_img(), client=cli, esperar=lambda s: None).medida == "205/55 R16 91V"
+    assert cli.llamadas == ["gemini-3.6-flash", "gemini-3.5-flash"]
+
+
+def test_503_reintenta_y_luego_cambia_de_modelo(monkeypatch):
+    monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
+    esperas = []
+    cli = GeminiConFallos({"gemini-3.6-flash": [503, 503, 503], "gemini-3.5-flash": [429]})
+    r = pedir_lectura_gemini(_img(), client=cli, esperar=esperas.append)
+    assert r is not None
+    assert cli.llamadas == ["gemini-3.6-flash"] * 3 + ["gemini-3.5-flash"] * 2
+    assert esperas and all(s > 0 for s in esperas)
+
+
+def test_todos_saturados_da_error_claro_sin_lanzar(monkeypatch):
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+    monkeypatch.setattr("backend.nivel2_flanco.gemini_vision.time.sleep", lambda s: None)
+    cli = GeminiConFallos({"a": [503] * 9, "b": [503] * 9})
+    r = leer_flanco(_jpg(100, 100), client=cli, proveedor="gemini")
+    assert "ningún modelo de Gemini ha respondido" in r.errores[0]
+
+
+def test_clave_mala_no_se_reintenta(monkeypatch):
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b")
+    cli = GeminiConFallos({"a": [403]})
+    with pytest.raises(ErrorApi):
+        pedir_lectura_gemini(_img(), client=cli, esperar=lambda s: None)
+    assert cli.llamadas == ["a"]
+
+
+def test_lista_de_modelos_desde_el_env(monkeypatch):
+    from backend.nivel2_flanco.gemini_vision import MODELOS_GEMINI, modelos_configurados
+
+    monkeypatch.setenv("GEMINI_VISION_MODEL", " x , y ")
+    assert modelos_configurados() == ["x", "y"]
+    monkeypatch.delenv("GEMINI_VISION_MODEL")
+    assert modelos_configurados() == MODELOS_GEMINI and not any("2.5" in m for m in MODELOS_GEMINI)

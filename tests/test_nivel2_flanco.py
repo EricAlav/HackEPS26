@@ -65,8 +65,10 @@ def test_sin_dot_no_obliga_a_repetir():
 
 
 def test_interpretar_marca_ilegible():
+    # Medida y DOT bien leídos aunque el modelo dude de la foto: no se pide repetir,
+    # pero la confianza no llega a 0,9.
     r = interpretar(LecturaModelo(medida="205/55 R16 91V", dot_fecha="34 23", legible=False), hoy=HOY)
-    assert "luz rasante" in r.errores[0] and r.confianza < 0.9
+    assert not any("luz rasante" in e for e in r.errores) and r.confianza == 0.7
 
 
 class ClienteFalso:
@@ -101,3 +103,24 @@ def test_leer_flanco_no_lanza():
     assert leer_flanco(b"basura").errores
     r = leer_flanco(_jpg(100, 100), client=ClienteFalso(error=RuntimeError("sin red")), proveedor="claude")
     assert "sin red" in r.errores[0]
+
+
+# ------------------------------------- lo que vio el portátil de Gemini con fotos reales
+
+
+def test_medida_buena_sin_dot_no_es_foto_ilegible():
+    """Gemini marca legible=false porque no ve el DOT, pero la medida está bien leída."""
+    r = interpretar(LecturaModelo(medida="205/50ZR17 93W", dot_fecha=None, legible=False), hoy=HOY)
+    assert not any("poco legible" in e for e in r.errores)
+    assert r.confianza == 0.7 and any("otro lado" in e for e in r.errores)
+
+
+def test_medida_mal_leida_si_pide_luz_rasante():
+    r = interpretar(LecturaModelo(medida=None, dot_fecha=None, legible=False), hoy=HOY)
+    assert "luz rasante" in r.errores[0] and r.confianza == 0.2
+
+
+def test_marcas_xl_en_el_texto_detectado():
+    r = interpretar(LecturaModelo(medida="225/40 R18 92Y", dot_fecha="1224", legible=True,
+                                  marcas=["XL", "EXTRA LOAD"]), hoy=HOY)
+    assert "XL" in r.texto_detectado and r.confianza == 0.9
