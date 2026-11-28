@@ -43,3 +43,25 @@ Vehículos: angel, bea, elisenda, jordi, sergi.
 - Las API keys van en `.env` (nunca en el código ni en git).
 - El idioma de la UI y los informes es el castellano (o catalán si lo decide el equipo).
 - Nunca subir datos de RODI (fotos, vídeos, PDF) al repo.
+
+## Datos propios (nivel 3)
+- `data/fotos/`: nuestras fotos de banda con la medida real del profundímetro en `data/fotos/medidas.csv` (tampoco se suben).
+
+## Organización: 3 Claudes, uno por portátil (opción A)
+Equipo de 4 personas con 3 Claudes. La coordinación se hace por GitHub: `TAREAS.md` + una rama por tarea + Pull Requests que revisa otro rol.
+- **LIDER**: arquitectura, contratos, script de corrección (`eval/run.py`), niveles 1 y 4, README, integración y merges.
+- **VISION**: niveles 2 y 3 (OCR del flanco y profundidad del dibujo).
+- **APP**: web móvil (captura de fotos y vídeo, flujo < 3 min, informe) y nivel 5 (vídeo 360°).
+- Revisión cruzada: LIDER revisa a VISION, VISION revisa a APP, APP revisa a LIDER.
+
+## Reglas de trabajo para los Claudes
+1. Antes de empezar, lee `TAREAS.md`. Trabaja SOLO en las tareas asignadas a tu rol y en tus carpetas.
+2. Al empezar una tarea, márcala `[en curso: <rol>]` en TAREAS.md; al acabar, `[hecho]` + 1 línea de resultado.
+3. Cada tarea en su propia rama `<rol>/<tarea>` (p. ej. `vision/nivel3-moneda`) y se entrega con un Pull Request. Nunca push directo a `main`.
+4. Commits pequeños y frecuentes. Antes de crear el PR: `git pull origin main` y resuelve conflictos.
+5. Si necesitas cambiar algo de otro rol (p. ej. una interfaz compartida), NO lo edites: escríbelo en la sección "Peticiones" de TAREAS.md.
+6. Contratos entre módulos en `backend/contratos.py` (dataclasses/pydantic). Cambiarlos requiere avisar en TAREAS.md.
+7. Todo módulo de visión tiene una función pura testeable y un test con al menos 1 imagen de `data/`.
+8. Si algo es arriesgado para el tiempo que queda, dilo y propone plan B. No inventes datos del reto.
+9. El equipo usa Windows + VS Code: da los comandos en PowerShell.
+10. Responde siempre en español.
