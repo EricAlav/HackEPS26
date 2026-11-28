@@ -91,29 +91,42 @@ def pedir_lectura_gemini(
     Si fallan todos los modelos, lanza la última excepción con el motivo:
     leer_flanco la convierte en errores=[...].
     """
-    from google import genai
     from google.genai import types
 
-    if client is None:
-        _cargar_env()
-        clave = os.getenv("GEMINI_API_KEY")
-        if not clave:
-            raise RuntimeError("falta GEMINI_API_KEY en el .env")
-        # Sin timeout, una petición colgada dejaría el análisis esperando para siempre en la demo.
-        client = genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int(timeout_s() * 1000)))
-
+    client = client or crear_cliente()
     img = _redimensionar(img_bgr)
     contenido = [
         types.Part.from_bytes(data=_jpeg(img), mime_type="image/jpeg"),
         types.Part.from_bytes(data=_jpeg(realzar_relieve(img)), mime_type="image/jpeg"),
         INSTRUCCIONES,
     ]
+    return generar_estructurado(client, contenido, LecturaModelo, modelo=modelo, esperar=esperar)
+
+
+def crear_cliente(timeout: float | None = None):
+    """Cliente de Gemini con la clave del .env y timeout por petición."""
+    from google import genai
+    from google.genai import types
+
+    _cargar_env()
+    clave = os.getenv("GEMINI_API_KEY")
+    if not clave:
+        raise RuntimeError("falta GEMINI_API_KEY en el .env")
+    # Sin timeout, una petición colgada dejaría el análisis esperando para siempre en la demo.
+    return genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int((timeout or timeout_s()) * 1000)))
+
+
+def generar_estructurado(client, contenido: list, esquema, modelo: str | None = None,
+                         esperar: Callable[[float], None] | None = None):
+    """Llama a Gemini pidiendo JSON con el esquema pydantic dado, con respaldo de modelos
+    y reintentos (lo usan los niveles 2 y 5). None si responde vacío."""
+    from google.genai import types
+
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
-        response_schema=LecturaModelo,
+        response_schema=esquema,
         temperature=0.1,
     )
-
     ultimo: Exception | None = None
     for nombre in ([modelo] if modelo else modelos_configurados()):
         for intento in range(REINTENTOS_POR_MODELO + 1):
@@ -135,5 +148,5 @@ def pedir_lectura_gemini(
                     break
                 raise  # clave mala, petición mal formada…: no tiene sentido insistir
             texto = getattr(resp, "text", None)
-            return LecturaModelo.model_validate_json(texto) if texto else None
+            return esquema.model_validate_json(texto) if texto else None
     raise RuntimeError(f"ningún modelo de Gemini ha respondido ({type(ultimo).__name__}: {ultimo})")
