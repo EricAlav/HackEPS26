@@ -39,7 +39,8 @@ def construir_ficha(lectura, ruta: Path | None = None, guardar_fotos: bool = Tru
             # Solo [a-z0-9_.-]: lo exige el contrato (la app sirve el fichero por su nombre).
             base = re.sub(r"[^a-z0-9_-]+", "_", ruta.stem.lower()).strip("_")[:40] or "video"
             nombre = f"n5_{base}_{num:02d}.jpg"
-            if extraer_fotograma(ruta, mejor, ruta.parent / nombre):
+            if extraer_fotograma(ruta, mejor, ruta.parent / nombre, inicio=ini, fin=fin,
+                                 caja=getattr(d, "caja", None)):
                 fotograma = nombre
         desperfectos.append(_desperfecto(
             num=num, zona=d.zona, descripcion=d.descripcion, seguridad=d.seguridad,
@@ -57,15 +58,21 @@ def analizar_video(ruta: Path, client=None) -> FichaEntrada:
         return FichaEntrada(errores=[f"no existe el vídeo: {ruta.name}"])
     if duracion_s(ruta) is None:
         return FichaEntrada(errores=["no se puede leer el vídeo (formato no soportado o fichero dañado)"])
+    info: dict = {}
     try:
         from backend.nivel5_360.deteccion import detectar_en_video
 
-        lectura = detectar_en_video(ruta, client=client)
+        lectura = detectar_en_video(ruta, client=client, info=info)
     except Exception as e:  # sin clave, sin red, todos los modelos saturados…
         return FichaEntrada(errores=[f"error al analizar el vídeo con la API de visión: {type(e).__name__}: {e}"])
     if lectura is None:
         return FichaEntrada(errores=["el modelo no ha devuelto ninguna ficha"])
     try:
-        return construir_ficha(lectura, ruta)
+        ficha = construir_ficha(lectura, ruta)
     except Exception as e:  # noqa: BLE001 - nunca romper la app
         return FichaEntrada(errores=[f"error interno del nivel 5: {type(e).__name__}: {e}"])
+    if info.get("modelo"):
+        # Para interpretar los resultados (los modelos pequeños de respaldo ven menos daños).
+        detalle = f" (antes: {'; '.join(info['intentos'])})" if info.get("intentos") else ""
+        ficha.notas.append(f"Analizado con {info['modelo']}{detalle}.")
+    return ficha
