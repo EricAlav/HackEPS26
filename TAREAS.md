@@ -14,8 +14,9 @@
 - [en curso: VISION] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 € → `medir_dibujo` implementado en `backend/nivel3_dibujo/` (rama `vision/nivel3-dibujo`); detecta la moneda por el aro dorado (funciona con fondo claro detrás); tests sintéticos OK, falta probar con fotos reales
 - [en curso: VISION] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`) → `python -m backend.nivel3_dibujo.banco`
 - [en curso: VISION] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local) → enfoque A (Claude visión + validación + parser del nivel 1) en rama `vision/nivel2-flanco`; falta probar con fotos reales y API key. OCR local (B) pendiente
-- [en curso: APP] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara) — rama `app/web-movil`
-- [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt`
+- [hecho] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend → 16 fotos guiadas + vídeo, avance automático, aviso inmediato de foto de banda mala, análisis de niveles 2-4 en segundo plano, informe; probada en iPhone (vuelta de prueba ≈ 2 min).
+- [en curso: APP] APP-3 UX para la demo en directo (rama `app/ux-stand`): modo «Revisar un neumático», cámara integrada con plantilla de la moneda (+ «toca la moneda» si no hay cámara), resultado al momento, HTTPS local para la cámara.
+- [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt` (detección: VISION; resto: APP). En pausa hasta acabar APP-3.
 - [hecho] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF) → `generar_informe()`: semáforo por rueda (mínimo de las 3 zonas), cambio por ejes, desgaste irregular, antigüedad DOT, medidas distintas por eje; HTML autónomo para móvil/imprimir. Ejemplo del PDF → «Cambiar el eje trasero». 13 tests. Si el nivel 3 mide con confianza < 0,3 no da veredicto y pide repetir la foto.
 - [hecho] LIDER-5 `backend/main.py`: punto de entrada único (`python -m uvicorn backend.main:app`) con la API de la web móvil en `/api` y el frontend en `/`.
 - [ ] DEMO-1 (todos) Ensayo de la demo en directo: 4.º portátil como servidor (`main` + `.env` con Gemini) + túnel cloudflared + móvil, con los neumáticos del stand. Cronometrar < 3 min.
@@ -31,6 +32,11 @@
 - ~~APP → VISION (protocolo)~~ Resuelto (Geiss): 1 foto de flanco + 3 de banda (interior, centro, exterior). La app ya guía así, analiza en segundo plano y pide repetir la foto concreta que falle (`errores` "foto N (zona)").
 - ~~APP → VISION (tiempo)~~ Resuelto (Geiss): se mantienen 3 fotos de banda; con 3 monedas en 1 foto se tapan entre sí y la curvatura añade > 0,5 mm. Hay que cronometrar el flujo en la sala.
 - ~~APP → VISION (aviso inmediato)~~ Resuelto: `nivel3_dibujo.comprobar_foto_banda` (rama `vision/nivel3-dibujo`). La app la llama al recibir cada foto de banda y avisa al momento con "Repetir". Hasta que esté en `main`, `app_movil.py` usa una versión vacía (no avisa).
+- **APP → LIDER + VISION (posición de la moneda, APP-3):** la cámara de la app dibuja una plantilla y sabe dónde está la moneda en la foto final. Propuesta de firma (parámetro opcional, compatible con lo actual):
+  - `contratos.py`: `class PosicionMoneda(BaseModel): cx: float; cy: float; r: float` — centro y radio en proporción 0-1; `cx` y `r` respecto al **ancho**, `cy` respecto al **alto** de la imagen.
+  - `medir_dibujo(imagenes, referencia=MONEDA_1EUR, monedas: list[PosicionMoneda | None] | None = None)` (misma posición que `imagenes`).
+  - `comprobar_foto_banda(imagen, moneda: PosicionMoneda | None = None)`.
+  - La app ya lo envía y lo guarda; en cuanto las funciones acepten `monedas`/`moneda`, se lo pasa sola (lo detecta por la firma). Plantilla por defecto: `cx=0.5, cy=0.5, r=0.125`. Si no hay cámara integrada, el recepcionista toca la moneda y se manda ese punto con `r` aproximado.
 
 ## Decisiones tomadas
 - 2026-11-28: Opción A (un Claude por portátil, coordinación por GitHub). Script de corrección en `eval/run.py`. Python 3.11 + FastAPI.
