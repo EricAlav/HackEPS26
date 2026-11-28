@@ -35,6 +35,7 @@ log = logging.getLogger("nivel2.gemini")
 MODELOS_GEMINI = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
 MODELO_GEMINI = MODELOS_GEMINI[0]
 REINTENTOS_POR_MODELO = 2  # intentos extra ante 503/429 antes de pasar al siguiente modelo
+TIMEOUT_S = 30  # por petición; si se cuelga, se pasa al siguiente modelo (GEMINI_TIMEOUT_S en el .env)
 CODIGOS_SATURADO = {429, 500, 503}
 CODIGOS_NO_EXISTE = {404}
 
@@ -57,6 +58,18 @@ def modelos_configurados() -> list[str]:
     valor = os.getenv("GEMINI_VISION_MODEL", "")
     elegidos = [m.strip() for m in valor.split(",") if m.strip()]
     return elegidos or list(MODELOS_GEMINI)
+
+
+def timeout_s() -> float:
+    try:
+        return max(1.0, float(os.getenv("GEMINI_TIMEOUT_S", TIMEOUT_S)))
+    except ValueError:
+        return float(TIMEOUT_S)
+
+
+def _es_timeout(e: Exception) -> bool:
+    """Petición colgada (httpx/httpx2 ReadTimeout, ConnectTimeout, TimeoutError…)."""
+    return isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower()
 
 
 def _codigo(e: Exception) -> int | None:
@@ -86,7 +99,8 @@ def pedir_lectura_gemini(
         clave = os.getenv("GEMINI_API_KEY")
         if not clave:
             raise RuntimeError("falta GEMINI_API_KEY en el .env")
-        client = genai.Client(api_key=clave)
+        # Sin timeout, una petición colgada dejaría el análisis esperando para siempre en la demo.
+        client = genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int(timeout_s() * 1000)))
 
     img = _redimensionar(img_bgr)
     contenido = [
@@ -107,6 +121,9 @@ def pedir_lectura_gemini(
                 resp = client.models.generate_content(model=nombre, contents=contenido, config=config)
             except Exception as e:  # noqa: BLE001 - decidimos por el código HTTP
                 ultimo, codigo = e, _codigo(e)
+                if _es_timeout(e):
+                    log.warning("Gemini %s no ha respondido en %.0f s: pruebo el siguiente", nombre, timeout_s())
+                    break  # no reintentar el mismo: otra espera larga
                 if codigo in CODIGOS_NO_EXISTE:
                     log.warning("Gemini %s no disponible (404): pruebo el siguiente", nombre)
                     break
