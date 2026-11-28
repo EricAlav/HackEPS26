@@ -126,7 +126,8 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 
 .visor {
   /* SIEMPRE 3:4 (la foto se recorta igual): el ancho se adapta a la altura libre de la pantalla */
-  position: relative; aspect-ratio: 3 / 4; width: min(100%, calc((100dvh - 330px) * 0.75)); min-width: 200px;
+  /* El ancho lo ajusta ajustarVisor() (app.js) al hueco real; esto es solo el valor de partida */
+  position: relative; aspect-ratio: 3 / 4; width: min(100%, calc((100dvh - 410px) * 0.75)); min-width: 180px;
   margin: 8px auto; border-radius: var(--radio); overflow: hidden; background: #000;
 }
 .visor video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -190,3 +191,14 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 .tarjeta.avisos ul { margin: 0; padding-left: 1.2em; }
 .repetir button:disabled { border-color: #c5cbd8; background: #f5f7fb; cursor: default; }
 .repetir button:disabled span { color: var(--gris); }
+
+/* Móviles bajos (iPhone SE…): título e instrucciones más compactos para que el visor sea grande */
+@media (max-height: 720px) {
+  main { padding-top: 10px; }
+  .paso { font-size: .78rem; }
+  h1 { font-size: 1.15rem; margin: 2px 0 4px; }
+  .instrucciones.compactas { font-size: .8rem; line-height: 1.3; padding-left: 1.1em; }
+  .instrucciones.compactas li { margin: 1px 0; }
+  .acciones { padding-top: 6px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .disparador { flex-basis: 68px; height: 68px; }
+}

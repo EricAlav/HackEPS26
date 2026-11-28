@@ -40,12 +40,15 @@ const TEXTO_FOTO = {
   ...Object.fromEntries(Object.entries(RANURA).map(([tipo, ranura]) => [tipo, {
     titulo: `Moneda en la ranura ${ranura}`,
     corto: `dibujo ${ranura}`,
-    // Texto definitivo de VISION (Geiss). La última línea cambia si no hay plantilla en pantalla.
+    // Texto definitivo de VISION (Geiss). Las 2 últimas líneas hablan de la plantilla:
+    // sin cámara integrada no hay círculo ni línea, y se cambian por `sinPlantilla`.
     pasos: [
       `Mete la moneda de 1 € de canto en la ranura <b>${ranura}</b>, hasta el fondo.`,
-      "Suéltala o sujétala por un lado (nunca por arriba).",
+      "Suéltala, o sujétala por un lado (nunca por arriba).",
       "Pon el móvil a la altura de la goma y encaja la moneda en el círculo.",
+      "Que el borde de la goma quede sobre la línea.",
     ],
+    lineasPlantilla: 2,
     sinPlantilla: "Pon el móvil a la altura de la goma, de frente a la moneda. Después, toca la moneda en la foto.",
   }])),
 };
@@ -437,7 +440,7 @@ function vistaFoto(p) {
   const t = TEXTO_FOTO[p.foto];
   const aviso = motivo ? `<div class="aviso">Repite esta foto: ${h(motivo)}</div>` : "";
   // Sin cámara integrada no hay círculo: la última línea dice qué hacer en su lugar.
-  const lineas = !camara.stream && t.sinPlantilla ? [...t.pasos.slice(0, -1), t.sinPlantilla] : t.pasos;
+  const lineas = !camara.stream && t.sinPlantilla ? [...t.pasos.slice(0, -t.lineasPlantilla), t.sinPlantilla] : t.pasos;
   const instrucciones = `<ol class="instrucciones">${lineas.map((s) => `<li>${s}</li>`).join("")}</ol>`;
   if (camara.stream) {
     return `${cabeceraFoto(p)}${aviso}
@@ -594,6 +597,19 @@ function refrescar() {
   pintar();
 }
 
+// El visor (3:4 SIEMPRE, la foto se recorta igual) ocupa el hueco real entre las instrucciones y los
+// botones de abajo, sea cual sea el móvil: así nunca queda tapado.
+function ajustarVisor() {
+  const visor = document.querySelector(".visor");
+  const acciones = document.querySelector(".acciones");
+  if (!visor || !acciones) return;
+  visor.style.width = "";
+  const libre = acciones.getBoundingClientRect().top - visor.getBoundingClientRect().top - 8;
+  const ancho = Math.max(180, Math.min(visor.parentElement.clientWidth, libre * ASPECTO));
+  visor.style.width = `${Math.floor(ancho)}px`;
+}
+window.addEventListener("resize", ajustarVisor);
+
 function pintarProgresoSubida(k) {
   const barra = document.querySelector(`[data-progreso="${k}"]`);
   if (barra) barra.style.width = `${Math.round(capturas[k].progreso * 100)}%`;
@@ -612,6 +628,7 @@ function conectar(p) {
 
   // Cámara integrada: enganchar el vídeo y el disparador.
   const v = document.getElementById("visor-video");
+  if (v) ajustarVisor();
   if (v && camara.stream) {
     v.srcObject = camara.stream;
     v.play().catch(() => {});
