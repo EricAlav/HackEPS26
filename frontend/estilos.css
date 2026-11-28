@@ -85,3 +85,27 @@ h2 { font-size: 1.1rem; margin: 18px 0 8px; }
 .subiendo { height: 8px; background: #d6deef; border-radius: 99px; overflow: hidden; margin: 8px 0; }
 .subiendo div { height: 100%; width: 0; background: var(--verde); transition: width .2s; }
 .aviso { background: #fff4e5; border-left: 4px solid var(--ambar); padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
+
+/* --- v2: 4 fotos por rueda, aviso flotante, resumen con análisis, informe --- */
+.esquema.banda { width: 200px; }
+.centrado { text-align: center; }
+.estado.ambar { background: #fff1d6; color: var(--ambar); }
+.motivo { display: block; color: var(--rojo); font-size: .88rem; margin: 4px 0 0; }
+.lista li.mal { background: #fff6f3; }
+.lista button.importante { font-weight: 700; }
+.aviso-flotante {
+  position: fixed; left: 16px; right: 16px; bottom: 92px; z-index: 3;
+  max-width: 528px; margin: 0 auto;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: var(--radio);
+  background: #1d2433; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+}
+.aviso-flotante[hidden] { display: none; }
+.aviso-flotante button { font: inherit; font-weight: 700; color: #9cc0ff; background: none; border: 0; padding: 6px; cursor: pointer; }
+.zonas { width: 100%; border-collapse: collapse; margin: 8px 0; text-align: center; }
+.zonas th { font-size: .8rem; color: var(--gris); font-weight: 600; }
+.zonas td { font-size: 1.05rem; font-weight: 700; padding: 4px 0; }
+details summary { cursor: pointer; color: var(--azul); margin-top: 8px; }
+details .miniaturas { margin-top: 8px; flex-wrap: wrap; }
+details .miniaturas a { flex: 0 0 calc(50% - 4px); }
+.informe-html { width: 100%; min-height: 360px; border: 0; background: #fff; border-radius: var(--radio); }
