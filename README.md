@@ -18,6 +18,13 @@ Reto de **Rodi Motor Services** · HackEPS 2026 (10ª edición) · Universitat d
 
 ```
 backend/   API (FastAPI) y lógica de cada nivel
+  contratos.py     modelos de entrada/salida compartidos (pydantic)
+  nivel1_codigo/   nivel1 · parser del código (LIDER)
+  nivel2_flanco/   nivel2 · OCR del flanco (VISION)
+  nivel3_dibujo/   nivel3 · profundidad del dibujo (VISION)
+  nivel4_informe/  nivel4 · informe para el cliente (LIDER)
+  nivel5_360/      nivel5 · vídeo 360° (APP)
+tests/     tests con pytest
 frontend/  Web móvil (cámara → resultado)
 eval/      Script de corrección: recibe imágenes y devuelve un JSON por elemento
 data/      Datos de RODI (NO se suben al repo)
@@ -25,12 +32,17 @@ data/      Datos de RODI (NO se suben al repo)
 
 ## Cómo ejecutarlo
 
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+Windows (PowerShell), Python 3.11+:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env             # y poned vuestra API key
+Copy-Item .env.example .env      # y poned vuestra API key
+python -m pytest                 # tests
 ```
+
+Los contratos entre módulos (entradas/salidas de cada nivel) están en `backend/contratos.py`.
 
 Script de corrección:
 
