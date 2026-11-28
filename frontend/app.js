@@ -16,8 +16,8 @@ const CLAVE_LOCAL = "rodi_inspeccion";
 const SONDEO_MS = 2000;
 
 // Plantilla de la banda (proporciones de la foto final; r respecto al ANCHO). Acordado con VISION.
-const PLANTILLA = { cx: 0.5, cy: 0.5, r: 0.125 };
-const LINEA_GOMA = 0.6; // la línea "borde de la goma" va a cy + 0.6·r (justo encima del borde de abajo)
+const PLANTILLA = { x: 0.5, y: 0.5, r: 0.125 }; // = PistaMoneda del contrato (x, r: ancho; y: alto)
+const LINEA_GOMA = 0.6; // la línea "borde de la goma" va a y + 0.6·r (justo encima del borde de abajo)
 const R_TOQUE = 0.1; // radio aproximado cuando la moneda se marca con un toque
 const ASPECTO = 3 / 4; // visor y foto final en vertical 3:4
 
@@ -167,9 +167,9 @@ const jpegDeLienzo = (c) => new Promise((res, rej) =>
   c.toBlob((b) => (b ? res(new File([b], "foto.jpg", { type: "image/jpeg" })) : rej(new Error("No se ha podido guardar la foto"))), "image/jpeg", 0.92));
 
 function plantillaSVG(p) {
-  // viewBox 300x400 = proporción 3:4 del visor; cx/r respecto al ancho, cy respecto al alto.
+  // viewBox 300x400 = proporción 3:4 del visor; x y r respecto al ancho, y respecto al alto.
   if (esBanda(p)) {
-    const cx = PLANTILLA.cx * 300, cy = PLANTILLA.cy * 400, r = PLANTILLA.r * 300;
+    const cx = PLANTILLA.x * 300, cy = PLANTILLA.y * 400, r = PLANTILLA.r * 300;
     const yl = cy + LINEA_GOMA * r;
     return `<svg class="plantilla" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true">
       <circle cx="${cx}" cy="${cy}" r="${r}" class="aro"/>
@@ -220,7 +220,7 @@ async function subirConReintentos(paso, archivoOPromesa, moneda = null) {
   const ruta = esVideo ? `/inspecciones/${estado.id}/video` : `/inspecciones/${estado.id}/neumaticos/${paso.pos}/${paso.foto}`;
   const campos = esVideo
     ? { video: [blob, archivo.name || "video360.mp4"] }
-    : { foto: [blob, `${k}.jpg`], moneda: moneda ? JSON.stringify(moneda) : null };
+    : { foto: [blob, `${k}.jpg`], pista: moneda ? JSON.stringify(moneda) : null };
   for (let intento = 1; intento <= 3; intento++) {
     try {
       const insp = await subir(ruta, campos, (p) => { c.progreso = p; pintarProgresoSubida(k); });
@@ -650,7 +650,7 @@ function conectar(p) {
       const cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
       const punto = document.getElementById("punto");
       punto.style.left = `${cx * 100}%`; punto.style.top = `${cy * 100}%`; punto.hidden = false;
-      setTimeout(() => terminar({ cx: +cx.toFixed(4), cy: +cy.toFixed(4), r: R_TOQUE }), 250);
+      setTimeout(() => terminar({ x: +cx.toFixed(4), y: +cy.toFixed(4), r: R_TOQUE }), 250);
     };
     on("sin-moneda", () => terminar(null));
     on("otra-foto", () => { delete capturas.marcar; marcando = null; pintar(); });

@@ -18,7 +18,6 @@ Arranque en local (mientras no haya `backend/main.py`):
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import os
@@ -41,6 +40,7 @@ from backend.contratos import (
     LecturaFlanco,
     MedidaDibujo,
     NeumaticoAnalizado,
+    PistaMoneda,
     Posicion,
     Referencia,
 )
@@ -48,43 +48,7 @@ from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
 from backend.nivel4_informe import generar_informe
 
-try:  # VISION (rama vision/nivel3-dibujo); hasta que esté en main, no se comprueba nada
-    from backend.nivel3_dibujo import comprobar_foto_banda
-except ImportError:  # pragma: no cover
-
-    def comprobar_foto_banda(imagen: bytes) -> list[str]:
-        return []
-
-
-class PosicionMoneda(BaseModel):
-    """Dónde está la moneda en la foto final (plantilla de la cámara o toque del usuario).
-
-    Proporciones 0-1: `cx` y `r` respecto al ANCHO, `cy` respecto al ALTO.
-    Provisional hasta que esté en contratos.py (petición APP-3 en TAREAS.md).
-    """
-
-    cx: float = Field(ge=0, le=1)
-    cy: float = Field(ge=0, le=1)
-    r: float = Field(gt=0, le=0.5)
-
-
-def _acepta(funcion, parametro: str) -> bool:
-    """¿La función de otro rol acepta ya este parámetro? (así no rompemos nada si aún no)."""
-    try:
-        return parametro in inspect.signature(funcion).parameters
-    except (TypeError, ValueError):
-        return False
-
-
-def _moneda_para_nivel(m: PosicionMoneda | None):
-    """Convierte al modelo del contrato si ya existe; si no, pasa el nuestro."""
-    if m is None:
-        return None
-    try:
-        from backend.contratos import PosicionMoneda as PosicionContrato  # type: ignore[attr-defined]
-    except ImportError:
-        return m
-    return PosicionContrato.model_validate(m.model_dump())
+from backend.nivel3_dibujo import comprobar_foto_banda
 
 log = logging.getLogger("app_movil")
 
@@ -141,8 +105,8 @@ class Inspeccion(BaseModel):
     matricula: str = ""
     modo: Modo = "vehiculo"
     creada: datetime
-    # Posición de la moneda en cada foto de banda: monedas["DI-banda_centro"]
-    monedas: dict[str, PosicionMoneda] = Field(default_factory=dict)
+    # Dónde está la moneda en cada foto de banda (plantilla o toque): pistas["DI-banda_centro"]
+    pistas: dict[str, PistaMoneda] = Field(default_factory=dict)
     # fotos[pos][tipo] = nombre del archivo en la carpeta de la inspección
     fotos: dict[Posicion, dict[TipoFoto, str]] = Field(default_factory=dict)
     # versión de cada foto (sube al repetirla): descarta análisis obsoletos
@@ -323,17 +287,12 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
         insp = cargar(id_)
         nombres = [insp.fotos.get(pos, {}).get(b) for b in BANDAS]
         versiones = [insp.versiones.get(_clave(pos, b)) for b in BANDAS]
-        monedas = [insp.monedas.get(_clave(pos, b)) for b in BANDAS]
+        pistas = [insp.pistas.get(_clave(pos, b)) for b in BANDAS]
     if not all(nombres):
         return
     try:
         imagenes = [(_dir_inspeccion(id_) / n).read_bytes() for n in nombres]
-        if any(monedas) and _acepta(medir_dibujo, "monedas"):
-            medida = medir_dibujo(
-                imagenes, Referencia.MONEDA_1EUR, monedas=[_moneda_para_nivel(m) for m in monedas]
-            )
-        else:
-            medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR)
+        medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR, pistas=pistas if any(pistas) else None)
     except Exception as e:
         log.exception("medir_dibujo ha fallado")
         medida = MedidaDibujo(errores=[f"error interno del nivel 3: {type(e).__name__}"])
@@ -353,14 +312,10 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
         guardar(insp)
 
 
-def comprobar_banda(imagen: bytes, moneda: PosicionMoneda | None = None) -> str | None:
+def comprobar_banda(imagen: bytes, pista: PistaMoneda | None = None) -> str | None:
     """Comprobación rápida de UNA foto de banda (VISION). Devuelve el motivo para repetirla o None."""
     try:
-        if moneda is not None and _acepta(comprobar_foto_banda, "moneda"):
-            resultado = comprobar_foto_banda(imagen, moneda=_moneda_para_nivel(moneda))
-        else:
-            resultado = comprobar_foto_banda(imagen)
-        problemas = [p for p in resultado if not _es_error_de_sistema(p)]
+        problemas = [p for p in comprobar_foto_banda(imagen, pista=pista) if not _es_error_de_sistema(p)]
     except Exception:
         log.exception("comprobar_foto_banda ha fallado")
         return None
@@ -403,22 +358,24 @@ def subir_foto(
     tipo: TipoFoto,
     tareas: BackgroundTasks,
     foto: UploadFile = File(...),
-    moneda: str | None = Form(None, description='JSON {"cx","cy","r"} (0-1): dónde está la moneda en la foto'),
+    pista: str | None = Form(
+        None, description='PistaMoneda en JSON {"x","y","r"} (0-1): dónde está la moneda en la foto de banda'
+    ),
 ) -> Inspeccion:
     cargar(id_)  # 404 si no existe
     if not (foto.content_type or "").startswith("image/"):
         raise HTTPException(415, "Se esperaba una imagen")
-    posicion_moneda = None
-    if moneda and tipo in BANDAS:
+    pista_moneda = None
+    if pista and tipo in BANDAS:
         try:
-            posicion_moneda = PosicionMoneda.model_validate(json.loads(moneda))
+            pista_moneda = PistaMoneda.model_validate(json.loads(pista))
         except ValueError:
             raise HTTPException(422, "Posición de la moneda no válida")
     nombre = f"{pos.value}_{tipo.value}{_extension(foto, '.jpg')}"
     _guardar_subida(foto, _dir_inspeccion(id_) / nombre, MAX_FOTO)
     # Banda: comprobación rápida y local ANTES de responder, para avisar al momento.
     ruta = _dir_inspeccion(id_) / nombre
-    aviso = comprobar_banda(ruta.read_bytes(), posicion_moneda) if tipo in BANDAS else None
+    aviso = comprobar_banda(ruta.read_bytes(), pista_moneda) if tipo in BANDAS else None
 
     with _candado(id_):
         insp = cargar(id_)
@@ -428,10 +385,10 @@ def subir_foto(
         insp.fotos.setdefault(pos, {})[tipo] = nombre
         clave = _clave(pos, tipo)
         insp.versiones[clave] = insp.versiones.get(clave, 0) + 1
-        if posicion_moneda:
-            insp.monedas[clave] = posicion_moneda
+        if pista_moneda:
+            insp.pistas[clave] = pista_moneda
         else:
-            insp.monedas.pop(clave, None)  # foto repetida sin posición: no reutilizar la vieja
+            insp.pistas.pop(clave, None)  # foto repetida sin pista: no reutilizar la vieja
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.repetir.pop(tipo, None)
         if aviso:
