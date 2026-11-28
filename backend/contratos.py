@@ -25,7 +25,7 @@ from datetime import date
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # --------------------------------------------------------------------------- #
 # Enumeraciones compartidas
@@ -208,12 +208,64 @@ class InformeCliente(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
+class ZonaCoche(str, Enum):
+    """Zona del coche, lista CERRADA (la app dibuja con ella el punto en el esquema).
+
+    Izquierda/derecha SIEMPRE del coche, como sentado al volante (no de la cámara).
+    """
+
+    paragolpes_del_izq = "paragolpes_del_izq"
+    paragolpes_del_centro = "paragolpes_del_centro"
+    paragolpes_del_der = "paragolpes_del_der"
+    paragolpes_tras_izq = "paragolpes_tras_izq"
+    paragolpes_tras_centro = "paragolpes_tras_centro"
+    paragolpes_tras_der = "paragolpes_tras_der"
+    capo = "capo"
+    techo = "techo"
+    porton = "porton"
+    aleta_del_izq = "aleta_del_izq"
+    aleta_del_der = "aleta_del_der"
+    aleta_tras_izq = "aleta_tras_izq"
+    aleta_tras_der = "aleta_tras_der"
+    puerta_del_izq = "puerta_del_izq"
+    puerta_del_der = "puerta_del_der"
+    puerta_tras_izq = "puerta_tras_izq"
+    puerta_tras_der = "puerta_tras_der"
+    estribo_izq = "estribo_izq"
+    estribo_der = "estribo_der"
+    retrovisor_izq = "retrovisor_izq"
+    retrovisor_der = "retrovisor_der"
+    faro_izq = "faro_izq"
+    faro_der = "faro_der"
+    piloto_izq = "piloto_izq"
+    piloto_der = "piloto_der"
+    rueda_del_izq = "rueda_del_izq"
+    rueda_del_der = "rueda_del_der"
+    rueda_tras_izq = "rueda_tras_izq"
+    rueda_tras_der = "rueda_tras_der"
+    parabrisas = "parabrisas"
+    luneta = "luneta"
+
+
 class Desperfecto(BaseModel):
     num: int
     zona: str  # p. ej. "Paragolpes delantero, esquina izquierda"
     descripcion: str
     seguridad: Seguridad
     tiempos: list[tuple[float, float]] = Field(default_factory=list)  # (inicio_s, fin_s)
+    # Zona normalizada para el esquema del coche (None si no se reconoce).
+    zona_id: ZonaCoche | None = None
+    # Foto del daño: SOLO el nombre del fichero JPG (sin rutas), guardado en la MISMA
+    # carpeta que el vídeo analizado, para que la app lo sirva como las demás fotos
+    # de la inspección. Solo [a-z0-9_.-] y sin "..".
+    fotograma: str | None = Field(default=None, pattern=r"^[a-z0-9_.-]+$", max_length=120)
+
+    @field_validator("fotograma")
+    @classmethod
+    def _fotograma_sin_puntos_dobles(cls, v: str | None) -> str | None:
+        if v is not None and ".." in v:
+            raise ValueError("fotograma no puede contener '..'")
+        return v
 
 
 class FichaEntrada(BaseModel):

@@ -91,32 +91,58 @@ def pedir_lectura_gemini(
     Si fallan todos los modelos, lanza la última excepción con el motivo:
     leer_flanco la convierte en errores=[...].
     """
-    from google import genai
     from google.genai import types
 
-    if client is None:
-        _cargar_env()
-        clave = os.getenv("GEMINI_API_KEY")
-        if not clave:
-            raise RuntimeError("falta GEMINI_API_KEY en el .env")
-        # Sin timeout, una petición colgada dejaría el análisis esperando para siempre en la demo.
-        client = genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int(timeout_s() * 1000)))
-
+    client = client or crear_cliente()
     img = _redimensionar(img_bgr)
     contenido = [
         types.Part.from_bytes(data=_jpeg(img), mime_type="image/jpeg"),
         types.Part.from_bytes(data=_jpeg(realzar_relieve(img)), mime_type="image/jpeg"),
         INSTRUCCIONES,
     ]
+    return generar_estructurado(client, contenido, LecturaModelo, modelo=modelo, esperar=esperar)
+
+
+def crear_cliente(timeout: float | None = None):
+    """Cliente de Gemini con la clave del .env y timeout por petición."""
+    from google import genai
+    from google.genai import types
+
+    _cargar_env()
+    clave = os.getenv("GEMINI_API_KEY")
+    if not clave:
+        raise RuntimeError("falta GEMINI_API_KEY en el .env")
+    # Sin timeout, una petición colgada dejaría el análisis esperando para siempre en la demo.
+    return genai.Client(api_key=clave, http_options=types.HttpOptions(timeout=int((timeout or timeout_s()) * 1000)))
+
+
+class LimiteSuperado(TimeoutError):
+    """Se ha agotado el tiempo TOTAL del análisis (sumando modelos y reintentos)."""
+
+
+def generar_estructurado(client, contenido: list, esquema, modelo: str | None = None,
+                         esperar: Callable[[float], None] | None = None,
+                         limite_s: float | None = None, reloj: Callable[[], float] = time.monotonic):
+    """Llama a Gemini pidiendo JSON con el esquema pydantic dado, con respaldo de modelos
+    y reintentos (lo usan los niveles 2 y 5). None si responde vacío.
+
+    limite_s: tiempo total máximo; antes de cada intento se comprueba y, si se ha
+    pasado, se para con LimiteSuperado (en vez de seguir probando modelos).
+    """
+    from google.genai import types
+
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
-        response_schema=LecturaModelo,
+        response_schema=esquema,
         temperature=0.1,
     )
-
+    inicio = reloj()
     ultimo: Exception | None = None
     for nombre in ([modelo] if modelo else modelos_configurados()):
         for intento in range(REINTENTOS_POR_MODELO + 1):
+            if limite_s is not None and reloj() - inicio > limite_s:
+                raise LimiteSuperado(f"se ha superado el tiempo máximo de {limite_s:.0f} s "
+                                     f"(último error: {type(ultimo).__name__}: {ultimo})")
             try:
                 resp = client.models.generate_content(model=nombre, contents=contenido, config=config)
             except Exception as e:  # noqa: BLE001 - decidimos por el código HTTP
@@ -135,5 +161,5 @@ def pedir_lectura_gemini(
                     break
                 raise  # clave mala, petición mal formada…: no tiene sentido insistir
             texto = getattr(resp, "text", None)
-            return LecturaModelo.model_validate_json(texto) if texto else None
+            return esquema.model_validate_json(texto) if texto else None
     raise RuntimeError(f"ningún modelo de Gemini ha respondido ({type(ultimo).__name__}: {ultimo})")

@@ -1,0 +1,118 @@
+"""Nivel 5 · Detección de daños en el vídeo 360° con Gemini (vídeo entero de una vez).
+
+Gemini entiende vídeo directamente: le damos el vídeo completo y nos devuelve
+cada daño con su zona (lista cerrada ZonaCoche), descripción, seguridad y el
+momento en que se ve. Luego se extrae de ahí la foto del daño (fotogramas.py).
+"""
+from __future__ import annotations
+
+import logging
+import mimetypes
+import os
+import time
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from backend.contratos import Seguridad
+from backend.contratos import ZonaCoche
+
+TIMEOUT_VIDEO_S = 120  # por petición (un vídeo tarda más que una foto)
+LIMITE_TOTAL_S = 240  # todo el análisis, sumando modelos y reintentos (GEMINI_LIMITE_VIDEO_S)
+MAX_INLINE_BYTES = 18 * 1024 * 1024  # por encima, se sube con la Files API (y se borra al acabar)
+
+log = logging.getLogger("nivel5.deteccion")
+
+
+class DanoVideo(BaseModel):
+    zona_id: ZonaCoche = Field(description="Zona del coche de la lista cerrada. Izquierda/derecha del coche, como sentado al volante")
+    zona: str = Field(description='Zona en castellano, como en una ficha de taller: "Paragolpes trasero, esquina derecha"')
+    descripcion: str = Field(description='Qué se ve: "Rayada vertical debajo de la maneta"')
+    seguridad: Seguridad = Field(description="Certeza de que es un daño real: Alta = seguro … Baja = dudoso (puede ser reflejo o suciedad)")
+    inicio_s: float = Field(description="Segundo del vídeo en que empieza a verse")
+    fin_s: float = Field(description="Segundo en que deja de verse")
+    mejor_s: float = Field(description="Segundo en que se ve mejor (para sacar la foto)")
+
+
+class LecturaVideo(BaseModel):
+    vehiculo: str | None = Field(None, description='Marca, modelo y color si se reconocen: "Renault Clio V (azul)"')
+    matricula: str | None = Field(None, description="Matrícula si se lee con seguridad; si no, null")
+    recorrido: list[str] = Field(default_factory=list, description='Orden en que se graba: ["trasera", "lateral izquierdo", "frontal", "lateral derecho"]')
+    desperfectos: list[DanoVideo] = Field(default_factory=list)
+    notas: list[str] = Field(default_factory=list, description="Condiciones (luz, suciedad, reflejos, zonas tapadas) y qué conviene confirmar a simple vista")
+
+
+INSTRUCCIONES_VIDEO = """Eres el recepcionista de un taller y revisas el vídeo de una vuelta de 360° a un coche
+que entra al taller. Haz la ficha de entrada con TODOS los desperfectos visibles de la carrocería,
+cristales, ópticas y llantas: rayadas, rozaduras, golpes o abolladuras, picotazos de piedra,
+grietas, piezas desencajadas o que faltan (tapacubos, tapa de combustible), faros opacos o
+amarillentos, pintura quemada o desconchada, llantas rascadas.
+
+Reglas:
+- Primero averigua la orientación: qué es la parte delantera y trasera y, con eso, el lado
+  izquierdo y derecho DEL COCHE (como sentado al volante), aunque la cámara empiece por cualquier sitio.
+- Un daño por zona y tipo. Si varios daños son del mismo golpe, ponlos por separado pero dilo en la descripción.
+- Tiempos en segundos desde el inicio del vídeo.
+- seguridad = lo seguro que estás de que es un daño real. Los reflejos, gotas de agua y suciedad
+  engañan: si dudas, inclúyelo con seguridad Baja o Media-baja y explícalo. Es peor no ver un daño
+  que apuntar uno dudoso.
+- No inventes daños en zonas que no se ven; anota en notas las zonas tapadas o mal iluminadas.
+- Escribe en castellano."""
+
+
+def _mime(ruta: Path) -> str:
+    if ruta.suffix.lower() == ".mov":
+        return "video/quicktime"
+    return mimetypes.guess_type(ruta.name)[0] or "video/mp4"
+
+
+def _esperar_procesado(client, fichero, limite_s: float, esperar=time.sleep):
+    """Gemini procesa el vídeo subido antes de poder usarlo."""
+    inicio = time.monotonic()
+    while True:
+        estado = getattr(getattr(fichero, "state", None), "name", "ACTIVE")
+        if estado == "ACTIVE":
+            return fichero
+        if estado == "FAILED":
+            raise RuntimeError("Gemini no ha podido procesar el vídeo")
+        if time.monotonic() - inicio > limite_s:
+            raise TimeoutError("Gemini tarda demasiado en procesar el vídeo")
+        esperar(2)
+        fichero = client.files.get(name=fichero.name)
+
+
+def limite_total_s() -> float:
+    """Tiempo máximo de TODO el análisis de un vídeo (para que la app no espere minutos y minutos)."""
+    try:
+        return max(30.0, float(os.getenv("GEMINI_LIMITE_VIDEO_S", LIMITE_TOTAL_S)))
+    except ValueError:
+        return float(LIMITE_TOTAL_S)
+
+
+def detectar_en_video(ruta: Path, client=None) -> LecturaVideo | None:
+    """Vídeo → lo que ve Gemini (con respaldo de modelos y reintentos). Puede lanzar.
+
+    Si el vídeo es grande y se sube con la Files API, se BORRA de Google al terminar
+    (vaya bien o mal): son datos del cliente y no deben quedarse allí.
+    """
+    from google.genai import types
+
+    from backend.nivel2_flanco.gemini_vision import crear_cliente, generar_estructurado
+
+    ruta = Path(ruta)
+    client = client or crear_cliente(timeout=float(os.getenv("GEMINI_TIMEOUT_VIDEO_S", TIMEOUT_VIDEO_S)))
+    limite = limite_total_s()
+    subido = None
+    try:
+        if ruta.stat().st_size <= MAX_INLINE_BYTES:
+            parte = types.Part.from_bytes(data=ruta.read_bytes(), mime_type=_mime(ruta))
+        else:
+            subido = client.files.upload(file=str(ruta), config={"mime_type": _mime(ruta)})
+            parte = _esperar_procesado(client, subido, limite_s=min(120.0, limite))
+        return generar_estructurado(client, [parte, INSTRUCCIONES_VIDEO], LecturaVideo, limite_s=limite)
+    finally:
+        if subido is not None:
+            try:
+                client.files.delete(name=subido.name)
+            except Exception as e:  # noqa: BLE001 - que no tape el error principal
+                log.warning("no se ha podido borrar el vídeo subido a Gemini (%s): %s", subido.name, e)
