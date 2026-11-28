@@ -163,7 +163,10 @@ pon legible=false si falta algo importante, y explica en dudas qué carácter es
 def pedir_lectura(img_bgr: np.ndarray, client=None) -> LecturaModelo | None:
     """Foto del flanco → lo que lee el modelo (llama a la API de Claude). None si no responde."""
     import anthropic
+    from dotenv import load_dotenv
 
+    # La clave va en el .env de la raíz del repo (ignorado por git), nunca en el código.
+    load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
     client = client or anthropic.Anthropic()
     img = _redimensionar(img_bgr)
     resp = client.beta.messages.parse(
