@@ -111,3 +111,94 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 .informe-html { width: 100%; min-height: 360px; border: 0; background: #fff; border-radius: var(--radio); }
 .aviso-flotante.malo { background: var(--rojo); }
 .aviso-flotante.malo button { color: #fff; text-decoration: underline; }
+
+/* --- APP-3: modos, cámara integrada con plantilla, resultado al momento --- */
+.opcion {
+  display: flex; align-items: center; gap: 14px; width: 100%; margin: 12px 0; padding: 18px;
+  font: inherit; text-align: left; color: var(--texto); background: #fff; cursor: pointer;
+  border: 2px solid #d6deef; border-radius: var(--radio); box-shadow: 0 1px 3px rgba(16,24,40,.08);
+}
+.opcion:active, .opcion:focus-visible { border-color: var(--azul); outline: none; }
+.opcion:disabled { opacity: .5; }
+.opcion .icono { font-size: 2.2rem; line-height: 1; }
+.opcion b { font-size: 1.15rem; }
+.opcion small, .campo small { color: var(--gris); }
+
+.visor {
+  /* SIEMPRE 3:4 (la foto se recorta igual): el ancho se adapta a la altura libre de la pantalla */
+  /* El ancho lo ajusta ajustarVisor() (app.js) al hueco real; esto es solo el valor de partida */
+  position: relative; aspect-ratio: 3 / 4; width: min(100%, calc((100dvh - 410px) * 0.75)); min-width: 180px;
+  margin: 8px auto; border-radius: var(--radio); overflow: hidden; background: #000;
+}
+.visor video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.plantilla { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.plantilla .aro { fill: none; stroke: #f2b705; stroke-width: 4; stroke-dasharray: 10 6; filter: drop-shadow(0 0 2px #000); }
+.plantilla .goma { stroke: #fff; stroke-width: 3; filter: drop-shadow(0 0 2px #000); }
+.plantilla .etiqueta { fill: #fff; font: 700 15px system-ui, sans-serif; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+.destello { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.destello.activo { animation: destello .25s ease-out; }
+@keyframes destello { from { opacity: .8; } to { opacity: 0; } }
+/* Con visor, las instrucciones van compactas y ENCIMA, para que no las tapen los botones */
+.instrucciones.compactas { font-size: .9rem; margin: 4px 0 0; }
+.instrucciones.compactas li { margin: 2px 0; }
+
+.acciones.camara { align-items: center; justify-content: space-between; }
+.acciones.camara .boton.secundario { flex: 0 0 58px; padding: 0; }
+.acciones .hueco { flex: 0 0 58px; }
+.disparador {
+  flex: 0 0 76px; height: 76px; border-radius: 50%; cursor: pointer;
+  background: #fff; border: 6px solid var(--azul); box-shadow: 0 0 0 3px #fff, 0 4px 14px rgba(0,0,0,.3);
+}
+.disparador:active { transform: scale(.94); }
+.disparador:disabled { opacity: .5; }
+.boton.encendida { background: #f2b705; border-color: #f2b705; color: #1d2433; }
+
+.mini-resultado { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border-radius: 12px; padding: 8px 12px; margin: 6px 0; box-shadow: 0 1px 3px rgba(16,24,40,.08); }
+.mm-grande { margin-left: auto; font-weight: 800; font-size: 1.15rem; }
+.tarjeta.resultado { border-left: 6px solid #c5cbd8; }
+.tarjeta.borde-ok { border-left-color: var(--verde); }
+.tarjeta.borde-ambar { border-left-color: var(--ambar); }
+.tarjeta.borde-error { border-left-color: var(--rojo); }
+.mm-enorme { font-size: 2.6rem; font-weight: 800; margin: 4px 0 0; line-height: 1.1; }
+.consejo { margin: 4px 0 8px; font-weight: 600; }
+.codigo { margin: 8px 0 0; }
+.tarjeta.destacada { background: var(--azul); color: #fff; }
+.tarjeta.destacada ul { margin: 0; padding-left: 1.2em; }
+.tarjeta.cargando { text-align: center; }
+.rueda-gira { font-size: 3rem; display: inline-block; animation: girar 1.2s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+.esquema .rueda.sem-ok { fill: var(--verde); }
+.esquema .rueda.sem-ambar { fill: var(--ambar); }
+.esquema .rueda.sem-error { fill: var(--rojo); }
+
+.marcar { position: relative; margin: 10px 0; border-radius: var(--radio); overflow: hidden; background: #000; }
+.marcar img { display: block; width: 100%; height: auto; cursor: crosshair; }
+.punto { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 4px solid #f2b705; border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
+
+.enlace { font: inherit; font-weight: 700; color: var(--azul); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.lista li.grupo { border: 0; padding: 12px 0 0; font-weight: 700; color: var(--gris); font-size: .85rem; text-transform: uppercase; }
+.lista li.grupo:empty { display: none; }
+.repetir { list-style: none; padding: 0; margin: 8px 0; }
+.repetir button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin: 8px 0; padding: 12px 14px;
+  font: inherit; text-align: left; color: var(--texto); cursor: pointer;
+  background: #fff6f3; border: 2px solid var(--rojo); border-radius: var(--radio);
+}
+.repetir button b::before { content: "↺ "; color: var(--rojo); }
+.repetir button span { color: var(--rojo); font-size: .92rem; }
+.tarjeta.avisos { border-left: 6px solid var(--ambar); }
+.tarjeta.avisos ul { margin: 0; padding-left: 1.2em; }
+.repetir button:disabled { border-color: #c5cbd8; background: #f5f7fb; cursor: default; }
+.repetir button:disabled span { color: var(--gris); }
+
+/* Móviles bajos (iPhone SE…): título e instrucciones más compactos para que el visor sea grande */
+@media (max-height: 720px) {
+  main { padding-top: 10px; }
+  .paso { font-size: .78rem; }
+  h1 { font-size: 1.15rem; margin: 2px 0 4px; }
+  .instrucciones.compactas { font-size: .8rem; line-height: 1.3; padding-left: 1.1em; }
+  .instrucciones.compactas li { margin: 1px 0; }
+  .acciones { padding-top: 6px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .disparador { flex-basis: 68px; height: 68px; }
+}

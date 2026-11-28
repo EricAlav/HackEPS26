@@ -5,13 +5,14 @@ prueba el flujo de la app, no la visión. Ejecutar: python -m pytest
 """
 
 import io
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend import app_movil
-from backend.contratos import CodigoNeumatico, Estado, LecturaFlanco, MedidaDibujo
+from backend.contratos import CodigoNeumatico, Estado, LecturaFlanco, MedidaDibujo, PistaMoneda
 
 BANDAS = ["banda_interior", "banda_centro", "banda_exterior"]
 POSICIONES = ["DI", "TI", "TD", "DD"]
@@ -36,13 +37,13 @@ def niveles(monkeypatch):
             confianza=0.9,
         )
 
-    def medir_dibujo(imagenes, referencia):
+    def medir_dibujo(imagenes, referencia, pistas=None):
         llamadas["dibujo"].append(len(imagenes))
         return MedidaDibujo(interior_mm=5.1, centro_mm=4.8, exterior_mm=2.4, minimo_mm=2.4, estado=Estado.CAMBIAR)
 
     monkeypatch.setattr(app_movil, "leer_flanco", leer_flanco)
     monkeypatch.setattr(app_movil, "medir_dibujo", medir_dibujo)
-    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda imagen: [])  # foto buena
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda imagen, pista=None: [])  # foto buena
     return llamadas
 
 
@@ -107,7 +108,7 @@ def test_pide_repetir_la_foto_de_banda_sin_moneda(cliente, monkeypatch):
     monkeypatch.setattr(
         app_movil,
         "medir_dibujo",
-        lambda imgs, ref: MedidaDibujo(
+        lambda imgs, ref, pistas=None: MedidaDibujo(
             interior_mm=5.0, exterior_mm=4.0, minimo_mm=4.0, errores=["foto 2 (centro): no se ve la moneda"]
         ),
     )
@@ -118,7 +119,7 @@ def test_pide_repetir_la_foto_de_banda_sin_moneda(cliente, monkeypatch):
     assert list(repetir) == ["banda_centro"]
 
     # Al repetirla, el aviso desaparece y se vuelve a medir.
-    monkeypatch.setattr(app_movil, "medir_dibujo", lambda imgs, ref: MedidaDibujo(centro_mm=4.5, minimo_mm=4.0))
+    monkeypatch.setattr(app_movil, "medir_dibujo", lambda imgs, ref, pistas=None: MedidaDibujo(centro_mm=4.5, minimo_mm=4.0))
     subir(cliente, id_, "TD", "banda_centro")
     assert cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TD"]["repetir"] == {}
 
@@ -144,31 +145,158 @@ def test_pide_repetir_flanco_ilegible_pero_no_si_falla_la_api(cliente, monkeypat
 def test_comprobacion_rapida_de_banda_avisa_en_la_respuesta(cliente, monkeypatch):
     monkeypatch.setattr(
         app_movil, "comprobar_foto_banda",
-        lambda img: ["la moneda sale muy pequeña: acerca el móvil (a un palmo)"],
+        lambda img, pista=None: ["la moneda sale muy pequeña: acerca el móvil (a un palmo)"],
     )
     id_ = crear(cliente)
     insp = subir(cliente, id_, "DI", "banda_interior").json()
     assert "acerca el móvil" in insp["analisis"]["DI"]["repetir"]["banda_interior"]
 
     # Errores internos de la comprobación no son culpa de la foto.
-    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["error interno al comprobar la foto: X"])
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img, pista=None: ["error interno al comprobar la foto: X"])
     insp = subir(cliente, id_, "DI", "banda_centro").json()
     assert "banda_centro" not in insp["analisis"]["DI"]["repetir"]
 
     # El flanco no pasa por la comprobación de banda.
-    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["no se ve la moneda"])
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img, pista=None: ["no se ve la moneda"])
     insp = subir(cliente, id_, "DI", "flanco").json()
     assert "flanco" not in insp["analisis"]["DI"]["repetir"]
 
 
 def test_medida_buena_borra_aviso_de_la_comprobacion(cliente, monkeypatch):
     # La comprobación rápida duda de la foto exterior, pero el nivel 3 la mide bien → sin aviso.
-    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["la foto está movida"])
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img, pista=None: ["la foto está movida"])
     id_ = crear(cliente)
     for tipo in BANDAS:
         subir(cliente, id_, "TI", tipo)
     a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TI"]
     assert a["dibujo_estado"] == "listo" and a["repetir"] == {}
+
+
+def test_modo_neumatico_solo_pide_una_rueda_y_sin_video(cliente):
+    r = cliente.post("/api/inspecciones", json={"modo": "neumatico"})
+    assert r.status_code == 201 and r.json()["modo"] == "neumatico"
+    id_ = r.json()["id"]
+    for tipo in ["flanco", *BANDAS]:
+        subir(cliente, id_, "DI", tipo)
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["modo"] == "neumatico" and inf["completa"] is True and inf["faltan"] == []
+    assert [n["posicion"] for n in inf["neumaticos"]] == ["DI"]
+    assert inf["neumaticos"][0]["dibujo"]["minimo_mm"] == 2.4
+
+
+def test_modo_por_defecto_es_vehiculo_y_rechaza_modos_raros(cliente):
+    id_ = crear(cliente)
+    assert cliente.get(f"/api/inspecciones/{id_}").json()["modo"] == "vehiculo"
+    assert cliente.post("/api/inspecciones", json={"modo": "moto"}).status_code == 422
+
+
+def pista(x=0.5, y=0.5, r=0.125):
+    """Campo `pista` (PistaMoneda del contrato) tal como lo manda la app."""
+    return {"pista": json.dumps({"x": x, "y": y, "r": r})}
+
+
+def test_guarda_la_pista_de_la_moneda_y_la_pasa_al_nivel_3(cliente, monkeypatch):
+    recibido = {}
+
+    def medir_con_pistas(imagenes, referencia, pistas=None):
+        recibido["pistas"] = pistas
+        return MedidaDibujo(interior_mm=5.0, centro_mm=5.0, exterior_mm=5.0, minimo_mm=5.0)
+
+    def comprobar_con_pista(imagen, pista=None):
+        recibido.setdefault("comprobar", []).append(pista)
+        return []
+
+    monkeypatch.setattr(app_movil, "medir_dibujo", medir_con_pistas)
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", comprobar_con_pista)
+    id_ = crear(cliente)
+    url = f"/api/inspecciones/{id_}/neumaticos/DI"
+    cliente.post(f"{url}/banda_interior", files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=pista())
+    cliente.post(f"{url}/banda_centro", files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=pista(0.4, 0.6, 0.1))
+    cliente.post(f"{url}/banda_exterior", files={"foto": ("a.jpg", jpeg(), "image/jpeg")})  # sin pista
+
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["pistas"]["DI-banda_centro"] == {"x": 0.4, "y": 0.6, "r": 0.1}
+    assert "DI-banda_exterior" not in insp["pistas"]
+    p = recibido["pistas"]
+    assert isinstance(p[0], PistaMoneda)  # el modelo del contrato, no un dict
+    assert (p[0].x, p[1].y, p[2]) == (0.5, 0.6, None)  # alineadas con interior, centro, exterior
+    assert recibido["comprobar"][0].r == 0.125 and recibido["comprobar"][2] is None
+
+
+def test_sin_pistas_no_se_manda_lista_de_nones(cliente, monkeypatch):
+    recibido = {}
+
+    def medir(imagenes, referencia, pistas=None):
+        recibido["pistas"] = pistas
+        return MedidaDibujo(centro_mm=5.0, minimo_mm=5.0)
+
+    monkeypatch.setattr(app_movil, "medir_dibujo", medir)
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "TD", tipo)
+    assert recibido["pistas"] is None
+
+
+def test_repetir_foto_sin_pista_olvida_la_pista_vieja(cliente):
+    id_ = crear(cliente)
+    url = f"/api/inspecciones/{id_}/neumaticos/DD/banda_centro"
+    cliente.post(url, files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=pista())
+    cliente.post(url, files={"foto": ("a.jpg", jpeg(), "image/jpeg")})
+    assert "DD-banda_centro" not in cliente.get(f"/api/inspecciones/{id_}").json()["pistas"]
+
+
+def test_pista_de_toque_con_origen_se_acepta(cliente):
+    # La app manda origen="toque" en el plan B. Hoy el contrato lo ignora; cuando VISION
+    # añada PistaMoneda.origen se usará sin cambiar nada en la app.
+    id_ = crear(cliente)
+    r = cliente.post(
+        f"/api/inspecciones/{id_}/neumaticos/DI/banda_centro",
+        files={"foto": ("a.jpg", jpeg(), "image/jpeg")},
+        data={"pista": json.dumps({"x": 0.47, "y": 0.36, "r": 0.1, "origen": "toque"})},
+    )
+    assert r.status_code == 200
+    assert r.json()["pistas"]["DI-banda_centro"]["x"] == 0.47
+
+
+@pytest.mark.parametrize("valor", ['{"x": 2, "y": 0.5, "r": 0.1}', '{"x": 0.5}', '{"cx": 0.5, "cy": 0.5, "r": 0.1}', "no-es-json"])
+def test_pista_invalida(cliente, valor):
+    id_ = crear(cliente)
+    r = cliente.post(
+        f"/api/inspecciones/{id_}/neumaticos/DI/banda_centro",
+        files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data={"pista": valor},
+    )
+    assert r.status_code == 422
+
+
+def test_medida_poco_fiable_no_se_da_por_buena(cliente, monkeypatch):
+    # Caso real (foto del stand con fondo amarillo): el nivel 3 "mide" 2,3 mm con confianza 0,29.
+    monkeypatch.setattr(
+        app_movil, "medir_dibujo",
+        lambda imgs, ref, pistas=None: MedidaDibujo(
+            centro_mm=2.3, minimo_mm=2.3, estado=Estado.CAMBIAR, confianza=0.29, metodo="moneda_1eur"
+        ),
+    )
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "DI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]
+    assert a["dibujo_fiable"] is False
+    assert set(a["repetir"]) == set(BANDAS) and "poco fiable" in a["repetir"]["banda_centro"]
+
+
+def test_medida_fiable_se_da_por_buena(cliente, monkeypatch):
+    monkeypatch.setattr(
+        app_movil, "medir_dibujo",
+        lambda imgs, ref, pistas=None: MedidaDibujo(
+            interior_mm=4.6, centro_mm=4.3, exterior_mm=4.4, minimo_mm=4.3,
+            estado=Estado.CORRECTO, confianza=0.66, metodo="moneda_1eur",
+        ),
+    )
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "DI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]
+    assert a["dibujo_fiable"] is True and a["repetir"] == {}
 
 
 def test_un_nivel_que_lanza_no_rompe_la_app(cliente, monkeypatch):
