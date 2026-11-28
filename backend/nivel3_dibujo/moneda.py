@@ -44,6 +44,8 @@ class MedidaMoneda:
     confianza: float  # 0-1: lo bien que encaja el círculo y lo recto que es el corte
     avisos: list[str] = field(default_factory=list)
     valida: bool = True  # False si no hay medida posible (p. ej. moneda entera, sin corte)
+    # Borde de la goma en píxeles de la foto: y = pendiente·x + ordenada (para dibujar la explicación)
+    linea_goma: tuple[float, float] | None = None
 
 
 # ---------------------------------------------------------------- geometría
@@ -381,7 +383,9 @@ def medir_en_zona(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float) -> Med
     if confianza < CONFIANZA_MIN:
         avisos.insert(0, "medida poco fiable: repite la foto con la moneda bien encajada en el círculo")
         return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos, valida=False)
-    return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos)
+    # Recta en píxeles de la foto original (el ROI está reducido ×s y desplazado x0, y0).
+    linea_foto = (float(m_), float(b_ / s + y0 - m_ * x0))
+    return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos, linea_goma=linea_foto)
 
 
 def medir_foto(ruta: str) -> MedidaMoneda | None:

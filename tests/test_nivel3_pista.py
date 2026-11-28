@@ -106,3 +106,13 @@ def test_foto_real_moneda_fuera_de_la_ranura_es_error():
     ruta, p = REAL_FUERA
     r = medir_dibujo([ruta.read_bytes()], pistas=[p])
     assert r.interior_mm is None and "ranura" in r.errores[0]
+
+
+def test_imagen_explicada():
+    from backend.nivel3_dibujo.explicar import imagen_explicada
+
+    jpg = imagen_explicada(a_bytes(escena_con_distracciones(4.0)), pista(320, 230, 120))
+    img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+    assert img is not None and img.shape[1] == 720
+    assert imagen_explicada(b"no es una imagen") is None
+    assert imagen_explicada(a_bytes(escena_con_distracciones(4.0)), pista(540, 380, 60)) is None  # sin moneda ahí

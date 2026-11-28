@@ -298,3 +298,43 @@ def test_con_recuadro_se_usa_el_fotograma_exacto(tmp_path, monkeypatch):
     leidos.clear()
     assert fotogramas.extraer_fotograma(ruta, 2.0, tmp_path / "sin.jpg", inicio=1, fin=3)
     assert len(leidos) > 1  # sin caja sí busca el más nítido alrededor
+
+
+# ------------------------------------------- ficha guardada (ahorra cuota en la demo)
+
+
+def test_segunda_vez_usa_la_ficha_guardada_sin_llamar_a_la_api(tmp_path):
+    from backend.nivel5_360 import ruta_ficha_guardada
+
+    ruta = video_sintetico(tmp_path / "demo.mp4")
+    cli = GeminiVideoFalso(LECTURA)
+    primera = analizar_video(ruta, client=cli)
+    assert primera.errores == [] and ruta_ficha_guardada(ruta).exists()
+    otro = GeminiVideoFalso(error=RuntimeError("no debería llamarse"))
+    segunda = analizar_video(ruta, client=otro)
+    assert otro.peticion is None and segunda == primera
+    # --de-nuevo: sí llama
+    assert "no debería llamarse" in analizar_video(ruta, client=otro, usar_guardada=False).errores[0]
+
+
+def test_ficha_guardada_no_vale_si_cambia_el_video_o_faltan_fotos(tmp_path):
+    ruta = video_sintetico(tmp_path / "demo.mp4")
+    primera = analizar_video(ruta, client=GeminiVideoFalso(LECTURA))
+    # faltan las fotos → se vuelve a analizar
+    (tmp_path / primera.desperfectos[0].fotograma).unlink()
+    cli = GeminiVideoFalso(LECTURA)
+    analizar_video(ruta, client=cli)
+    assert cli.peticion is not None
+    # otro vídeo con el mismo nombre → se vuelve a analizar
+    video_sintetico(ruta, segundos=3)
+    cli2 = GeminiVideoFalso(LECTURA)
+    analizar_video(ruta, client=cli2)
+    assert cli2.peticion is not None
+
+
+def test_errores_no_se_guardan(tmp_path):
+    from backend.nivel5_360 import ruta_ficha_guardada
+
+    ruta = video_sintetico(tmp_path / "v.mp4")
+    analizar_video(ruta, client=GeminiVideoFalso(error=RuntimeError("cuota")))
+    assert not ruta_ficha_guardada(ruta).exists()

@@ -4,6 +4,9 @@ Uso (PowerShell, desde la raíz del repo, en un ordenador con GEMINI_API_KEY en 
     .\\.venv\\Scripts\\python.exe -m backend.nivel5_360.banco               # los 5 vídeos
     .\\.venv\\Scripts\\python.exe -m backend.nivel5_360.banco bea jordi     # solo algunos
 
+Por defecto reutiliza las fichas ya analizadas (<video>.ficha_n5.json) y no gasta cuota;
+con --de-nuevo vuelve a llamar a Gemini para todos.
+
 Un daño de la ficha cuenta como encontrado si hay una detección en una zona compatible
 (misma zona o vecina del mismo lado y extremo) cuyo tiempo se solapa (±3 s).
 Guarda las fichas detectadas en data/videos-360/resultados/<nombre>.json.
@@ -51,7 +54,9 @@ def comparar(real: FichaEntrada, detectada: FichaEntrada) -> dict:
     }
 
 
-def main(nombres: list[str]) -> int:
+def main(args: list[str]) -> int:
+    de_nuevo = "--de-nuevo" in args
+    nombres = [a for a in args if not a.startswith("--")]
     videos = [CARPETA / f"{n}.mp4" for n in nombres] if nombres else sorted(CARPETA.glob("*.mp4"))
     salida = CARPETA / "resultados"
     salida.mkdir(exist_ok=True)
@@ -62,7 +67,7 @@ def main(nombres: list[str]) -> int:
             print(f"{v.name}: sin ficha .txt, se salta")
             continue
         real = parsear_ficha(ficha_txt.read_text(encoding="utf-8"))
-        det = analizar_video(v)
+        det = analizar_video(v, usar_guardada=not de_nuevo)
         (salida / f"{v.stem}.json").write_text(det.model_dump_json(indent=2), encoding="utf-8")
         if det.errores:
             print(f"{v.stem}: ERROR {det.errores}")
