@@ -13,6 +13,13 @@ un círculo cortado por una línea recta (la superficie de la banda).
   - La recta del corte es la superficie de la banda.
   - Profundidad = parte oculta = r - distancia(centro, recta), en mm.
 No depende de la distancia de la cámara ni de que la moneda esté un poco girada.
+
+Dos formas de encontrar la moneda:
+  - medir_en_zona(img, cx, cy, r0): con una PISTA de la app (plantilla de la
+    cámara o toque en la pantalla). Es la buena con fotos reales: busca solo
+    cerca de la pista, por forma (bordes + círculo), sin depender del color.
+  - medir_imagen(img): sin pista, buscando el aro dorado en toda la foto. Solo
+    sirve con fondo limpio; con el fondo del stand se confunde.
 """
 from __future__ import annotations
 
@@ -205,8 +212,18 @@ def _filtrar_candidatos(mask: np.ndarray, forma, area_min_frac: float) -> list[n
     return buenos
 
 
+RADIO_MAX_FRAC = 0.3  # sin pista: la moneda no ocupa más del 60 % del lado corto de la foto
+CONFIANZA_MIN = 0.25  # con pista: por debajo, la medida no se da por buena (error de esa foto)
+CONFIANZA_MIN_SIN_PISTA = 0.5  # sin pista hay que ser más exigente: el fondo puede parecer una moneda
+
+
 def medir_imagen(img_bgr: np.ndarray) -> list[MedidaMoneda]:
-    """Todas las monedas de la foto, de izquierda a derecha, con su profundidad."""
+    """Todas las monedas de la foto (sin pista), de izquierda a derecha.
+
+    Las detecciones imposibles se descartan; las dudosas se devuelven con
+    valida=False para que medir_dibujo las convierta en error de esa foto
+    (nunca «7 mm, sin errores» a partir de una mancha de la pared).
+    """
     alto, ancho = img_bgr.shape[:2]
     medidas = []
     for c in segmentar_monedas(img_bgr):
@@ -214,13 +231,148 @@ def medir_imagen(img_bgr: np.ndarray) -> list[MedidaMoneda]:
             m = profundidad_desde_contorno(c)
         except ValueError:
             continue
-        # Cordura: la moneda entera cabe en la foto y su centro está cerca de ella.
         cx, cy = m.centro_px
-        if m.radio_px > max(alto, ancho) / 2 or not (-m.radio_px < cx < ancho + m.radio_px) \
-                or not (-m.radio_px < cy < alto + m.radio_px):
+        # Cordura: centro dentro de la foto y radio proporcionado.
+        if not (0 <= cx < ancho and 0 <= cy < alto) or m.radio_px > RADIO_MAX_FRAC * min(alto, ancho):
             continue
+        if m.valida and m.confianza < CONFIANZA_MIN_SIN_PISTA:
+            m.valida = False
+            m.avisos.insert(0, "medida poco fiable: no se distingue bien la moneda (usa la plantilla de la cámara)")
         medidas.append(m)
     return medidas
+
+
+# ------------------------------------------------------------ con pista
+
+
+def _ransac_circulo(P: np.ndarray, rmin: float, rmax: float, centro0, dmax: float,
+                    tol: float = 2.0, iteraciones: int = 1500):
+    """Círculo con más bordes alineados, con radio y centro acotados por la pista."""
+    rng = np.random.default_rng(0)
+    mejor, mi = None, None
+    for _ in range(iteraciones):
+        c = _circulo_3_puntos(P[rng.choice(len(P), 3, replace=False)])
+        if c is None:
+            continue
+        cx, cy, r = c
+        if not (rmin < r < rmax) or np.hypot(cx - centro0[0], cy - centro0[1]) > dmax:
+            continue
+        inl = np.abs(np.hypot(P[:, 0] - cx, P[:, 1] - cy) - r) < tol
+        if mi is None or inl.sum() > mi.sum():
+            mejor, mi = c, inl
+    if mejor is None:
+        return None
+    cx, cy, r = _ajuste_circulo_lsq(P[mi])
+    return cx, cy, r, P[mi]
+
+
+def _linea_goma(roi: np.ndarray, x0: float, y0: float, r0: float):
+    """Borde de arriba de la goma a ambos lados de la moneda (bordes horizontales fuertes).
+
+    Devuelve (pendiente, ordenada, fracción de puntos que encajan) o None.
+    """
+    sob = np.abs(cv2.Sobel(roi.astype(np.float32), cv2.CV_32F, 0, 1, ksize=5))
+    alto, ancho = roi.shape
+    filas = np.arange(max(0, int(y0 - 0.2 * r0)), min(alto, int(y0 + 1.3 * r0)))
+    if len(filas) < 3:
+        return None
+    pts = []
+    for lado in (-1, 1):
+        for xx in range(int(x0 + lado * 1.15 * r0), int(x0 + lado * 2.6 * r0), lado * 3):
+            if 0 <= xx < ancho:
+                col = sob[filas, xx]
+                k = int(np.argmax(col))
+                if col[k] > 40:
+                    pts.append((xx, filas[k]))
+    if len(pts) < 15:
+        return None
+    pts = np.array(pts, float)
+    rng = np.random.default_rng(1)
+    mejor = None
+    for _ in range(500):
+        i, j = rng.choice(len(pts), 2, replace=False)
+        if pts[i, 0] == pts[j, 0]:
+            continue
+        m = (pts[j, 1] - pts[i, 1]) / (pts[j, 0] - pts[i, 0])
+        if abs(m) > 0.35:  # la goma no puede estar casi vertical
+            continue
+        inl = np.abs(pts[:, 1] - (m * pts[:, 0] + pts[i, 1] - m * pts[i, 0])) < 4
+        if mejor is None or inl.sum() > mejor.sum():
+            mejor = inl
+    if mejor is None or mejor.sum() < 10:
+        return None
+    m, b = np.polyfit(pts[mejor, 0], pts[mejor, 1], 1)
+    return m, b, float(mejor.mean())
+
+
+def medir_en_zona(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float) -> MedidaMoneda | None:
+    """Mide la moneda que está CERCA de la pista (cx0, cy0, r0 en píxeles).
+
+    Busca solo en un margen de ~2r alrededor de la pista: así la pared, la
+    bandera o la mano no se cuelan. Devuelve None si ahí no hay una moneda;
+    valida=False (con el motivo en avisos) si la hay pero no se puede medir.
+    """
+    alto, ancho = img_bgr.shape[:2]
+    # Trabajamos con la moneda a ~150 px de radio: suficiente precisión y rápido.
+    s = min(1.0, 150.0 / max(r0, 1.0))
+    x0, y0 = max(0, int(cx0 - 3 * r0)), max(0, int(cy0 - 2.2 * r0))
+    x1, y1 = min(ancho, int(cx0 + 3 * r0)), min(alto, int(cy0 + 2.4 * r0))
+    if x1 - x0 < 10 or y1 - y0 < 10:
+        return None
+    gris = cv2.cvtColor(img_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    if s < 1:
+        gris = cv2.resize(gris, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    roi = cv2.GaussianBlur(gris, (5, 5), 0)
+    px, py, pr = (cx0 - x0) * s, (cy0 - y0) * s, r0 * s
+
+    linea = _linea_goma(roi, px, py, pr)
+    bordes = cv2.Canny(roi, 30, 90)
+    ys, xs = np.nonzero(bordes)
+    P = np.column_stack([xs, ys]).astype(float)
+    d = np.hypot(P[:, 0] - px, P[:, 1] - py)
+    P = P[(d > 0.5 * pr) & (d < 1.6 * pr)]
+    if linea is not None:  # el arco visible está por encima de la goma
+        m_, b_, _ = linea
+        P = P[P[:, 1] < m_ * P[:, 0] + b_ - 2]
+    if len(P) < 30:
+        return None
+    ajuste = _ransac_circulo(P, 0.6 * pr, 1.4 * pr, (px, py), dmax=1.0 * pr)
+    if ajuste is None:
+        return None
+    cx, cy, r, Q = ajuste
+
+    # ¿Es de verdad una moneda? Forma: arco largo y bien alineado. Textura: relieve dentro.
+    ang = np.degrees(np.arctan2(Q[:, 1] - cy, Q[:, 0] - cx))
+    cobertura = len(np.unique((ang // 10).astype(int))) / 36
+    densidad = len(Q) / (2 * np.pi * r)
+    mascara = np.zeros_like(roi)
+    cv2.circle(mascara, (int(cx), int(cy)), int(0.8 * r), 255, -1)
+    textura = float(roi[mascara > 0].std()) if (mascara > 0).any() else 0.0
+    if cobertura < 0.3 or densidad < 0.25 or textura < 6:
+        return None
+
+    centro_px = (cx / s + x0, cy / s + y0)
+    mm_px = DIAMETRO_MONEDA_1EUR_MM / (2 * r)
+    avisos: list[str] = []
+    if linea is None:
+        avisos.append("no se ve el borde de la goma junto a la moneda: pon el móvil a la altura de la banda")
+        return MedidaMoneda(0.0, centro_px, r / s, mm_px, 0.0, avisos, valida=False)
+    m_, b_, frac = linea
+    dist = (m_ * cx - cy + b_) / np.hypot(m_, 1)  # > 0 si la goma está por debajo del centro
+    prof = (r - dist) * mm_px
+    confianza = round(float(min(1.0, cobertura / 0.6) * frac), 2)
+    if dist <= 0:
+        avisos.append("la goma tapa más de media moneda: haz la foto a la altura de la banda, no desde abajo")
+        return MedidaMoneda(0.0, centro_px, r / s, mm_px, 0.0, avisos, valida=False)
+    if prof < 0.3:
+        avisos.append("no se ve el corte de la goma: la moneda no está dentro de la ranura")
+        return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, 0.0, avisos, valida=False)
+    if prof > 10:
+        avisos.append("profundidad > 10 mm: medida sospechosa")
+    if confianza < CONFIANZA_MIN:
+        avisos.insert(0, "medida poco fiable: repite la foto con la moneda bien encajada en el círculo")
+        return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos, valida=False)
+    return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos)
 
 
 def medir_foto(ruta: str) -> MedidaMoneda | None:

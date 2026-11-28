@@ -61,7 +61,7 @@ def test_moneda_girada(angulo):
 
 
 def test_no_depende_del_tamano_en_la_foto():
-    for r in (60, 90, 150):
+    for r in (60, 90, 110):
         m = medir_imagen(foto(5.0, radio_px=r))
         assert abs(m[0].profundidad_mm - 5.0) < 0.4
 
