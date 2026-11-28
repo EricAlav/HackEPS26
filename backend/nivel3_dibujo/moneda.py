@@ -133,20 +133,58 @@ def profundidad_desde_contorno(contorno: np.ndarray) -> MedidaMoneda:
 # ------------------------------------------------------------ segmentación
 
 
-def segmentar_monedas(img_bgr: np.ndarray, area_min_frac: float = 0.002) -> list[np.ndarray]:
-    """Contornos de las zonas metálicas claras (monedas) sobre la goma negra.
+def _rellenar_convexo(mask: np.ndarray, area_min: float) -> np.ndarray:
+    """Cada mancha dorada → su envolvente convexa.
 
-    Devuelve los contornos ordenados de izquierda a derecha.
+    La parte visible de la moneda (círculo cortado por una recta) es convexa. Así se
+    rellena el centro plateado aunque la goma lo corte y el aro quede abierto en 'U'.
     """
-    alto, ancho = img_bgr.shape[:2]
+    contornos, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    lleno = np.zeros_like(mask)
+    for c in contornos:
+        if cv2.contourArea(c) >= area_min:
+            cv2.drawContours(lleno, [cv2.convexHull(c)], -1, 255, cv2.FILLED)
+    return lleno
+
+
+def mascara_dorada(img_bgr: np.ndarray) -> np.ndarray:
+    """Píxeles del aro dorado de la moneda de 1 € (latón: tono amarillo, saturado).
+
+    El fondo detrás de la moneda puede ser claro (pared, suelo): por eso no basta
+    con buscar 'lo más claro'. El dorado no se confunde con blancos ni grises.
+    """
+    hsv = cv2.cvtColor(cv2.GaussianBlur(img_bgr, (5, 5), 0), cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (8, 60, 60), (38, 255, 255))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)
+    return _rellenar_convexo(mask, area_min=0.0005 * mask.size)
+
+
+def mascara_clara(img_bgr: np.ndarray) -> np.ndarray:
+    """Plan B (moneda sin color fiable, luz muy fría): metal claro sobre goma negra."""
     gris = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     gris = cv2.GaussianBlur(gris, (5, 5), 0)
-    # CLAHE para fotos oscuras; luego Otsu separa metal (claro) de goma (oscura).
     gris = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gris)
     _, mask = cv2.threshold(gris, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k, iterations=2)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)
+
+
+def segmentar_monedas(img_bgr: np.ndarray, area_min_frac: float = 0.002) -> list[np.ndarray]:
+    """Contornos de las monedas visibles, ordenados de izquierda a derecha.
+
+    Primero por color (aro dorado); si no aparece ninguna, por brillo.
+    """
+    buenos = _filtrar_candidatos(mascara_dorada(img_bgr), img_bgr.shape, area_min_frac)
+    if not buenos:
+        buenos = _filtrar_candidatos(mascara_clara(img_bgr), img_bgr.shape, area_min_frac)
+    return sorted(buenos, key=lambda c: cv2.boundingRect(c)[0])
+
+
+def _filtrar_candidatos(mask: np.ndarray, forma, area_min_frac: float) -> list[np.ndarray]:
+    alto, ancho = forma[:2]
     contornos, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     area_min = area_min_frac * alto * ancho
     buenos = []
@@ -163,17 +201,24 @@ def segmentar_monedas(img_bgr: np.ndarray, area_min_frac: float = 0.002) -> list
         if hull == 0 or area / hull < 0.85:
             continue
         buenos.append(c)
-    return sorted(buenos, key=lambda c: cv2.boundingRect(c)[0])
+    return buenos
 
 
 def medir_imagen(img_bgr: np.ndarray) -> list[MedidaMoneda]:
     """Todas las monedas de la foto, de izquierda a derecha, con su profundidad."""
+    alto, ancho = img_bgr.shape[:2]
     medidas = []
     for c in segmentar_monedas(img_bgr):
         try:
-            medidas.append(profundidad_desde_contorno(c))
+            m = profundidad_desde_contorno(c)
         except ValueError:
             continue
+        # Cordura: la moneda entera cabe en la foto y su centro está cerca de ella.
+        cx, cy = m.centro_px
+        if m.radio_px > max(alto, ancho) / 2 or not (-m.radio_px < cx < ancho + m.radio_px) \
+                or not (-m.radio_px < cy < alto + m.radio_px):
+            continue
+        medidas.append(m)
     return medidas
 
 

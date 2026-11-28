@@ -11,7 +11,7 @@
 - [hecho] LIDER-1 Entorno (requirements.txt), `backend/contratos.py` con las entradas/salidas de cada nivel → modelos pydantic + firmas por nivel, stubs en `backend/nivelN_*/`, semáforo compartido y tests (`pytest`).
 - [ ] LIDER-2 Nivel 1: parser del código del flanco (tablas de índice de carga y velocidad, DOT → antigüedad) + tests
 - [ ] LIDER-3 `eval/run.py`: imágenes → JSON por elemento (formato: PENDIENTE de confirmar con RODI)
-- [en curso: VISION] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 € → `medir_dibujo` implementado en `backend/nivel3_dibujo/` (rama `vision/nivel3-moneda`); tests sintéticos OK, falta probar con fotos reales
+- [en curso: VISION] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 € → `medir_dibujo` implementado en `backend/nivel3_dibujo/` (rama `vision/nivel3-dibujo`); detecta la moneda por el aro dorado (funciona con fondo claro detrás); tests sintéticos OK, falta probar con fotos reales
 - [en curso: VISION] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`) → `python -m backend.nivel3_dibujo.banco`
 - [ ] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local)
 - [ ] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara)

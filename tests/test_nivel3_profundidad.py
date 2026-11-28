@@ -70,6 +70,32 @@ def test_sin_moneda():
     assert medir_imagen(np.full((480, 640, 3), FONDO, np.uint8)) == []
 
 
+def escena_realista(prof_mm, fondo=215, radio_px=120, cx=320, cy=230):
+    """Como se ve de verdad desde el lateral: por encima de la banda está el fondo
+    (pared/suelo, claro) y por debajo la goma negra que tapa la parte de la moneda
+    metida en la ranura. Moneda bimetálica: aro dorado + centro plateado."""
+    h, w = 480, 640
+    mm_px = DIAMETRO_MONEDA_1EUR_MM / (2 * radio_px)
+    y_banda = int(round(cy + radio_px - prof_mm / mm_px))
+    img = np.full((h, w, 3), fondo, np.uint8)
+    img[y_banda:] = FONDO
+    yy, xx = np.mgrid[0:h, 0:w]
+    d2 = (xx - cx) ** 2 + (yy - cy) ** 2
+    visible = yy < y_banda
+    img[(d2 <= radio_px**2) & visible] = DORADO
+    img[(d2 <= (0.7 * radio_px) ** 2) & visible] = (185, 188, 190)  # centro plateado
+    # Pegatina blanca en la goma que no debe confundirse con la moneda
+    img[y_banda + 40:y_banda + 90, 40:140] = (240, 240, 240)
+    return con_ruido(img)
+
+
+@pytest.mark.parametrize("prof", [1.4, 3.0, 5.5, 7.5])
+def test_moneda_sobre_fondo_claro(prof):
+    m = medir_imagen(escena_realista(prof))
+    assert len(m) == 1
+    assert abs(m[0].profundidad_mm - prof) < 0.3
+
+
 # --------------------------------------------------- contrato del nivel 3
 
 
