@@ -9,7 +9,10 @@ Qué es un "elemento" en cada nivel:
     nivel 1  cada línea no vacía de cada .txt/.csv  ("205/55 R16 91V" o "205/55 R16 91V;3423")
     nivel 2  cada imagen de la carpeta (una foto de flanco)
     nivel 3  cada subcarpeta (1-3 fotos de la misma banda), o bien las imágenes
-             sueltas agrupadas por prefijo: neu01_1.jpg + neu01_2.jpg → "neu01"
+             sueltas agrupadas por prefijo: neu01_1.jpg + neu01_2.jpg → "neu01".
+             Las fotos se pasan EN ORDEN interior, centro, exterior según el nombre
+             (neu01_interior.jpg / neu01_centro.jpg / neu01_exterior.jpg, o _1/_2/_3).
+             Si falta una zona, su hueco va vacío y sale como error de esa foto.
 
 FORMATO DE SALIDA PROVISIONAL (pendiente de confirmar con RODI): una lista JSON de
 `ResultadoElemento` (ver backend/contratos.py). Si RODI pide otro formato, solo hay
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import traceback
 from collections import defaultdict
@@ -73,17 +77,47 @@ def elementos_nivel2(carpeta: Path) -> Iterable[tuple[str, Path]]:
         yield img.name, img
 
 
-def elementos_nivel3(carpeta: Path) -> Iterable[tuple[str, list[Path]]]:
+ZONAS = ("interior", "centro", "exterior")  # orden que espera medir_dibujo
+
+
+def _zona(foto: Path) -> int | None:
+    """Índice de zona (0 interior, 1 centro, 2 exterior) según el nombre, o None.
+
+    Reconoce el nombre de la zona (neu01_interior.jpg, centro.png) o un sufijo
+    numérico _1/_2/_3 (neu01_1.jpg = interior).
+    """
+    stem = foto.stem.lower()
+    for i, zona in enumerate(ZONAS):
+        if zona in stem:
+            return i
+    m = re.search(r"_([123])$", stem)
+    return int(m.group(1)) - 1 if m else None
+
+
+def ordenar_por_zona(fotos: list[Path]) -> list[Path | None]:
+    """Ordena interior, centro, exterior. Si falta una zona, deja None en su hueco
+    para que las demás no se desplacen (medir_dibujo asigna la zona por posición).
+    Si los nombres no indican zona, se respeta el orden alfabético."""
+    zonas = [_zona(f) for f in fotos]
+    if any(z is None for z in zonas) or len(set(zonas)) != len(zonas):
+        return sorted(fotos)
+    huecos: list[Path | None] = [None] * (max(zonas) + 1)
+    for f, z in zip(fotos, zonas):
+        huecos[z] = f
+    return huecos
+
+
+def elementos_nivel3(carpeta: Path) -> Iterable[tuple[str, list[Path | None]]]:
     for sub in sorted(p for p in carpeta.iterdir() if p.is_dir()):
         fotos = _imagenes(sub)
         if fotos:
-            yield sub.name, fotos
+            yield sub.name, ordenar_por_zona(fotos)
     grupos: dict[str, list[Path]] = defaultdict(list)
     for img in _imagenes(carpeta):
         prefijo = img.stem.rsplit("_", 1)[0] if "_" in img.stem else img.stem
         grupos[prefijo].append(img)
     for prefijo in sorted(grupos):
-        yield prefijo, grupos[prefijo]
+        yield prefijo, ordenar_por_zona(grupos[prefijo])
 
 
 # --------------------------------------------------------------------------- #
@@ -113,7 +147,7 @@ def corregir(carpeta: Path, nivel: int, referencia: Referencia = Referencia.MONE
         return [_ejecutar(2, i, lambda p=p: leer_flanco(p.read_bytes())) for i, p in elementos_nivel2(carpeta)]
     if nivel == 3:
         return [
-            _ejecutar(3, i, lambda fs=fs: medir_dibujo([f.read_bytes() for f in fs], referencia))
+            _ejecutar(3, i, lambda fs=fs: medir_dibujo([f.read_bytes() if f else b"" for f in fs], referencia))
             for i, fs in elementos_nivel3(carpeta)
         ]
     raise ValueError(f"Nivel no soportado: {nivel}")

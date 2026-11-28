@@ -27,6 +27,35 @@ def test_nivel3_agrupa_por_subcarpeta_y_prefijo(tmp_path):
     assert all(r.nivel == 3 for r in res)
 
 
+def test_nivel3_ordena_por_zona_y_deja_huecos(tmp_path, monkeypatch):
+    import eval.run as run
+
+    recibido = {}
+
+    def falso(imagenes, referencia):
+        from backend.contratos import MedidaDibujo
+
+        recibido[len(recibido)] = imagenes
+        return MedidaDibujo()
+
+    monkeypatch.setattr(run, "medir_dibujo", falso)
+    # Alfabéticamente sería centro < exterior < interior: debe quedar interior, centro, exterior
+    for zona in ("centro", "exterior", "interior"):
+        (tmp_path / f"neu01_{zona}.jpg").write_bytes(zona.encode())
+    # Falta el interior: el centro NO debe pasar a la posición 0
+    (tmp_path / "neu02_centro.jpg").write_bytes(b"centro")
+    (tmp_path / "neu02_exterior.jpg").write_bytes(b"exterior")
+    # Sufijos numéricos
+    (tmp_path / "neu03_2.jpg").write_bytes(b"centro")
+    (tmp_path / "neu03_1.jpg").write_bytes(b"interior")
+
+    res = corregir(tmp_path, 3)
+    assert [r.id for r in res] == ["neu01", "neu02", "neu03"]
+    assert recibido[0] == [b"interior", b"centro", b"exterior"]
+    assert recibido[1] == [b"", b"centro", b"exterior"]
+    assert recibido[2] == [b"interior", b"centro"]
+
+
 def test_excepcion_en_un_elemento_no_aborta(tmp_path, monkeypatch):
     import eval.run as run
 
