@@ -207,7 +207,7 @@ class GeminiConFicheros(GeminiVideoFalso):
         return SimpleNamespace(name="files/abc", state=SimpleNamespace(name="PROCESSING"))
 
     def _get(self, name):
-        return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+        return SimpleNamespace(name=name, uri="https://gemini/files/abc", state=SimpleNamespace(name="ACTIVE"))
 
     def _borrar(self, name):
         self.borrados.append(name)
@@ -249,3 +249,37 @@ def test_limite_total_configurable(monkeypatch):
     assert limite_total_s() == 90
     monkeypatch.setenv("GEMINI_LIMITE_VIDEO_S", "5")
     assert limite_total_s() == 30  # mínimo razonable
+
+
+# --------------------------------------------- mejoras tras la prueba real con Gemini
+
+
+def test_video_con_fps_y_resolucion(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_FPS_VIDEO", "3")
+    monkeypatch.setenv("GEMINI_RESOLUCION_VIDEO", "high")
+    cli = GeminiVideoFalso(LECTURA)
+    analizar_video(video_sintetico(tmp_path / "v.mp4"), client=cli)
+    parte = cli.peticion["contents"][0]
+    assert parte.video_metadata.fps == 3
+    assert cli.peticion["config"].media_resolution.name == "MEDIA_RESOLUTION_HIGH"
+
+
+def test_ficha_anota_el_modelo_usado(tmp_path):
+    f = analizar_video(video_sintetico(tmp_path / "v.mp4"), client=GeminiVideoFalso(LECTURA))
+    assert any(n.startswith("Analizado con ") for n in f.notas)
+
+
+def test_foto_del_dano_recuadrada_y_ampliada():
+    from backend.nivel5_360.fotogramas import COLOR, marcar_dano
+
+    img = np.zeros((800, 450, 3), np.uint8)
+    out = marcar_dano(img, [700, 50, 740, 90])  # daño pequeño abajo a la izquierda
+    assert tuple(int(v) for v in out[560, 30]) == COLOR  # borde de arriba del recuadro (y=0,7·800, x≈0,07·450)
+    assert (out[:300, :] == COLOR).all(axis=2).any()  # ampliación arriba (mitad contraria)
+    assert marcar_dano(img, None) is img and marcar_dano(img, [1, 2]) is img
+
+
+def test_instrucciones_piden_dudosos_y_no_copiar_por_simetria():
+    from backend.nivel5_360.deteccion import INSTRUCCIONES_VIDEO
+
+    assert "NO devuelvas la lista vacía" in INSTRUCCIONES_VIDEO and "simetría" in INSTRUCCIONES_VIDEO

@@ -110,14 +110,36 @@ def test_modelo_que_no_existe_pasa_al_siguiente(monkeypatch):
     assert cli.llamadas == ["gemini-3.6-flash", "gemini-3.5-flash"]
 
 
-def test_503_reintenta_y_luego_cambia_de_modelo(monkeypatch):
+def test_503_reintenta_y_429_pasa_directo_al_siguiente(monkeypatch):
+    """503 = saturado un momento (se reintenta); 429 = cuota agotada (reintentar no sirve)."""
     monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
     esperas = []
     cli = GeminiConFallos({"gemini-3.6-flash": [503, 503, 503], "gemini-3.5-flash": [429]})
     r = pedir_lectura_gemini(_img(), client=cli, esperar=esperas.append)
     assert r is not None
-    assert cli.llamadas == ["gemini-3.6-flash"] * 3 + ["gemini-3.5-flash"] * 2
-    assert esperas and all(s > 0 for s in esperas)
+    assert cli.llamadas == ["gemini-3.6-flash"] * 3 + ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
+    assert len(esperas) == 2 and all(s > 0 for s in esperas)
+
+
+def test_504_pasa_al_siguiente_sin_reintentar(monkeypatch):
+    """Visto en real: 3.5-flash tardó 120 s y dio 504 DEADLINE_EXCEEDED; no se probó el siguiente."""
+    from backend.nivel2_flanco.gemini_vision import generar_estructurado
+    from backend.nivel2_flanco.claude_vision import LecturaModelo
+
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b,c")
+    cli = GeminiConFallos({"a": [429], "b": [504]})
+    info = {}
+    assert generar_estructurado(cli, ["x"], LecturaModelo, esperar=lambda s: None, info=info) is not None
+    assert cli.llamadas == ["a", "b", "c"]
+    assert info["modelo"] == "c" and info["intentos"] == ["a: cuota agotada", "b: no ha respondido a tiempo (504)"]
+
+
+def test_error_final_explica_que_paso_con_cada_modelo(monkeypatch):
+    monkeypatch.setenv("GEMINI_VISION_MODEL", "a,b")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+    cli = GeminiConFallos({"a": [429], "b": [504]})
+    r = leer_flanco(_jpg(100, 100), client=cli, proveedor="gemini")
+    assert "a: cuota agotada" in r.errores[0] and "b: no ha respondido a tiempo" in r.errores[0]
 
 
 def test_todos_saturados_da_error_claro_sin_lanzar(monkeypatch):
