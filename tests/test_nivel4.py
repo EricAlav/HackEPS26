@@ -94,6 +94,17 @@ def test_falta_medida_no_se_inventa():
     assert r.resumen == "Informe incompleto: faltan medidas"
 
 
+def test_medida_con_confianza_0_no_da_veredicto():
+    """Caso real: el nivel 3 tomó la pared marrón por la moneda (7 mm, confianza 0)."""
+    raro = MedidaDibujo(interior_mm=7.1, centro_mm=7.0, exterior_mm=7.0, minimo_mm=7.0,
+                        confianza=0.0, metodo="moneda_1eur")
+    r = generar_informe(EntradaInforme(neumaticos=[NeumaticoAnalizado(posicion=Posicion.DI, dibujo=raro)]))
+    di = r.neumaticos[0]
+    assert di.minimo_mm is None and di.estado is None
+    assert any("poco fiable" in a for a in di.avisos)
+    assert r.resumen != "Neumáticos en buen estado"
+
+
 def test_html_escapa_y_no_tiene_scripts():
     r = informe(neu("DI", 5, 5, 5), matricula="<script>x</script>", vehiculo="Clio & Co")
     assert "<script>" not in r.html and "&lt;script&gt;" in r.html and "Clio &amp; Co" in r.html

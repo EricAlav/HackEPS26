@@ -36,12 +36,13 @@ Windows (PowerShell), Python 3.11+:
 
 ```powershell
 py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env      # y poned vuestra API key (ver abajo)
-python -m pytest                 # tests
-uvicorn backend.app_movil:app --host 0.0.0.0 --port 8000   # web móvil
+.venv\Scripts\python.exe -m pytest                                                  # tests
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8000   # web móvil + API
 ```
+
+Se llama directamente al Python del `.venv`, sin activarlo: así funciona aunque Windows tenga bloqueados los scripts de PowerShell (`Activate.ps1`). Luego se abre http://localhost:8000.
 
 Variables del `.env` (el `.env` nunca se sube a git):
 
@@ -71,8 +72,8 @@ python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta
 
 ## Servicios utilizados
 
-- **API de visión para leer el flanco (nivel 2):** Gemini (Google, capa gratuita) o Claude (Anthropic), a elegir con `RODI_PROVEEDOR_VISION`. Es el único servicio externo.
-- **OpenCV + NumPy** (local): medida de la profundidad con la moneda de 1 € (nivel 3) y realce de la foto del flanco.
+- **Gemini (`gemini-2.5-flash`, Google, capa gratuita)** para leer el flanco (nivel 2). Alternativa: **Claude (Anthropic)**, con `RODI_PROVEEDOR_VISION=claude`. Es el único servicio externo.
+- **OpenCV + NumPy** (local, sin API): medida de la profundidad con la moneda de 1 € (nivel 3) y realce de la foto del flanco.
 - **FastAPI + Uvicorn** (local): backend y web móvil.
 - **pydantic**: contratos entre módulos y salida estructurada del modelo de visión.
 - Los niveles 1 (tablas de índice de carga y velocidad, DOT) y 4 (informe) son código propio sin servicios externos.

@@ -53,6 +53,7 @@ GRAVEDAD = {None: -1, Estado.CORRECTO: 0, Estado.PLANIFICAR: 1, Estado.CAMBIAR: 
 
 # Umbrales de los avisos (mm y años). Criterios generales de taller, ajustables.
 DIF_DESGASTE_MM = 1.0  # diferencia entre zonas a partir de la cual el desgaste es irregular
+CONFIANZA_MIN = 0.3  # por debajo, la medida del nivel 3 no se usa para dar un veredicto
 ANTIGUEDAD_REVISAR = 6  # años
 ANTIGUEDAD_CAMBIAR = 10  # años
 
@@ -62,9 +63,16 @@ def mm(valor: float | None) -> str:
     return "—" if valor is None else f"{valor:.1f}".replace(".", ",") + " mm"
 
 
+def _poco_fiable(n: NeumaticoAnalizado) -> bool:
+    """El nivel 3 ha medido algo, pero con confianza muy baja (p. ej. ha tomado otra
+    cosa por la moneda). Solo cuenta si el medidor informa de método y confianza."""
+    d = n.dibujo
+    return bool(d and d.metodo and d.confianza < CONFIANZA_MIN)
+
+
 def _minimo(n: NeumaticoAnalizado) -> float | None:
     d = n.dibujo
-    if d is None:
+    if d is None or _poco_fiable(n):
         return None
     if d.minimo_mm is not None:
         return d.minimo_mm
@@ -74,7 +82,7 @@ def _minimo(n: NeumaticoAnalizado) -> float | None:
 
 def _avisos_desgaste(n: NeumaticoAnalizado) -> list[str]:
     d = n.dibujo
-    if d is None or None in (d.interior_mm, d.centro_mm, d.exterior_mm):
+    if d is None or _poco_fiable(n) or None in (d.interior_mm, d.centro_mm, d.exterior_mm):
         return []
     i, c, e = d.interior_mm, d.centro_mm, d.exterior_mm
     bordes = min(i, e)
@@ -129,7 +137,12 @@ def _generar(entrada: EntradaInforme) -> InformeCliente:
         minimo = _minimo(n)
         estado = estado_por_profundidad(minimo) if minimo is not None else None
         avisos: list[str] = []
-        if minimo is None:
+        if minimo is None and _poco_fiable(n):
+            avisos.append(
+                "Medida del dibujo poco fiable: repetir las fotos de la banda de cerca (a un palmo), "
+                "con la moneda centrada"
+            )
+        elif minimo is None:
             avisos.append("Sin medida del dibujo: repetir las fotos de la banda")
         elif estado == Estado.ILEGAL:
             avisos.append("Por debajo del mínimo legal (1,6 mm): no debería circular así")
