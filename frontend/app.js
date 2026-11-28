@@ -673,7 +673,8 @@ function conectar(p) {
       const cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
       const punto = document.getElementById("punto");
       punto.style.left = `${cx * 100}%`; punto.style.top = `${cy * 100}%`; punto.hidden = false;
-      setTimeout(() => terminar({ x: +cx.toFixed(4), y: +cy.toFixed(4), r: R_TOQUE }), 250);
+      // origen "toque": el nivel 3 prueba varios radios (el de un toque no se sabe); r es solo orientativo.
+      setTimeout(() => terminar({ x: +cx.toFixed(4), y: +cy.toFixed(4), r: R_TOQUE, origen: "toque" }), 250);
     };
     on("sin-moneda", () => terminar(null));
     on("otra-foto", () => { delete capturas.marcar; marcando = null; pintar(); });

@@ -47,7 +47,10 @@ from backend.contratos import (
 from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
 from backend.nivel4_informe import generar_informe
-from backend.nivel4_informe.informe import CONFIANZA_MIN  # umbral de LIDER: no se duplica aquí
+try:  # umbral de fiabilidad del nivel 3: LIDER lo va a mover a contratos.py
+    from backend.contratos import CONFIANZA_MIN_DIBUJO as CONFIANZA_MIN  # type: ignore[attr-defined]
+except ImportError:
+    from backend.nivel4_informe.informe import CONFIANZA_MIN  # mientras tanto, el del nivel 4 (no se duplica)
 
 from backend.nivel3_dibujo import comprobar_foto_banda
 

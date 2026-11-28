@@ -245,6 +245,19 @@ def test_repetir_foto_sin_pista_olvida_la_pista_vieja(cliente):
     assert "DD-banda_centro" not in cliente.get(f"/api/inspecciones/{id_}").json()["pistas"]
 
 
+def test_pista_de_toque_con_origen_se_acepta(cliente):
+    # La app manda origen="toque" en el plan B. Hoy el contrato lo ignora; cuando VISION
+    # añada PistaMoneda.origen se usará sin cambiar nada en la app.
+    id_ = crear(cliente)
+    r = cliente.post(
+        f"/api/inspecciones/{id_}/neumaticos/DI/banda_centro",
+        files={"foto": ("a.jpg", jpeg(), "image/jpeg")},
+        data={"pista": json.dumps({"x": 0.47, "y": 0.36, "r": 0.1, "origen": "toque"})},
+    )
+    assert r.status_code == 200
+    assert r.json()["pistas"]["DI-banda_centro"]["x"] == 0.47
+
+
 @pytest.mark.parametrize("valor", ['{"x": 2, "y": 0.5, "r": 0.1}', '{"x": 0.5}', '{"cx": 0.5, "cy": 0.5, "r": 0.1}', "no-es-json"])
 def test_pista_invalida(cliente, valor):
     id_ = crear(cliente)
