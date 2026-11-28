@@ -24,6 +24,10 @@ const R_RANURA = 10; // mm: para dar a la ranura la hondura de su fondo
 const MIN_RANURA = 1.3; // mm: menos que esto es superficie (ruido del escaneo)
 const MAX_RANURA = 12; // mm: más que esto no es una ranura (bordes, hombro, suelo)
 const VECINOS_MIN = 12; // puntos de ranura alrededor para no ser una mota suelta
+const DESCENTRADO_MAX = 6; // mm: si la goma alta queda toda a un lado, es el hombro, no una ranura
+const TAMANO_MAX_TROZO = 350; // mm: más grande es la rueda entera, no un trozo de banda
+const MARGEN_BORDE = 6; // mm: cerca del borde del escaneo la hondura no es fiable
+const LARGO_MIN_RANURA = 25; // mm: más corto no es una ranura de las que miden el desgaste
 
 const SEMAFORO = [
   [1.6, "#c4320a", "Ilegal: cambiar ya"],
@@ -74,7 +78,7 @@ let pivote = null; // grupo que contiene el modelo (girado para que el suelo que
 let mallas = []; // [{mesh, real, mapa (vértice → punto único), indiceOriginal}]
 let datos = null; // análisis geométrico (puntos únicos en mm)
 let prof = null; // resultado de la hondura
-let modo = "real";
+let modo = "profundidad"; // al abrir, directamente las ranuras en color
 let rasante = false;
 let ocultarSuelo = false;
 let marcador = null;
@@ -137,6 +141,7 @@ function liberar() {
   pivote = null;
   mallas = [];
   datos = prof = null;
+  $("resumen").hidden = true;
   quitarMarcador();
 }
 
@@ -209,7 +214,7 @@ async function abrir(id) {
   encuadrar();
   aplicarModo();
   estado("");
-  if (modo === "profundidad") await calcularYColorear();
+  await calcularYColorear(); // el mecánico ve las ranuras y sus mm sin tocar nada
 }
 
 // ---------------------------------------------------------------- geometría
@@ -325,6 +330,7 @@ function encuadrar() {
   for (let u = 0; u < U; u++) if (!(ocultarSuelo && suelo[u])) caja3.expandByPoint(v.fromArray(P, u * 3));
   if (caja3.isEmpty()) return;
   const esfera = caja3.getBoundingSphere(new THREE.Sphere());
+  datos.tamano = esfera.radius * 2; // mm
   const c = esfera.center.divideScalar(mmPorUnidad);
   const r = esfera.radius / mmPorUnidad;
   const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.05;
@@ -372,12 +378,15 @@ async function calcularHondura() {
   const hondura = new Float32Array(U);
   const enRanura = new Uint8Array(U);
   const pausa = () => new Promise((r) => setTimeout(r));
+  estado("Midiendo las ranuras…");
+  await pausa();
+  const borde = bordes();
   for (let u = 0; u < U; u++) {
     if (u % 4000 === 0) {
       estado(`Midiendo las ranuras… ${Math.round((u / U) * 80)} %`);
       await pausa();
     }
-    if (suelo[u]) continue;
+    if (suelo[u] || borde[u]) continue;
     const x = P[u * 3], y = P[u * 3 + 1], z = P[u * 3 + 2];
     let nx = 0, ny = 0, nz = 0;
     vecinos(x, y, z, R_BUSQUEDA, (j) => {
@@ -393,7 +402,18 @@ async function calcularHondura() {
       if (s > h) h = s;
     });
     hondura[u] = h;
-    if (h >= MIN_RANURA && h <= MAX_RANURA) enRanura[u] = 1;
+    if (h < MIN_RANURA || h > MAX_RANURA) continue;
+    // Una ranura tiene goma más alta a los DOS lados. En el hombro (donde la banda
+    // se curva hacia el flanco) solo la hay a un lado: ahí no es una ranura.
+    let ox = 0, oy = 0, oz = 0, k = 0;
+    vecinos(x, y, z, R_BUSQUEDA, (j, dx, dy, dz) => {
+      if (suelo[j]) return;
+      const s = dx * nx + dy * ny + dz * nz;
+      if (s < 0.5 * h) return;
+      ox += dx - s * nx; oy += dy - s * ny; oz += dz - s * nz;
+      k++;
+    });
+    if (k && Math.hypot(ox, oy, oz) / k < DESCENTRADO_MAX) enRanura[u] = 1;
   }
   // Cada punto de ranura toma la hondura del fondo de su ranura.
   const ranura = new Float32Array(U);
@@ -412,7 +432,186 @@ async function calcularHondura() {
     ranura[u] = cuenta >= VECINOS_MIN ? max : 0;
   }
   estado("");
-  return (prof = { hondura, ranura });
+  prof = { hondura, ranura };
+  prof.ranuras = resumirRanuras();
+  return prof;
+}
+
+function bordes() {
+  // Puntos a menos de MARGEN_BORDE del borde del escaneo: ahí la superficie se
+  // corta o se dobla y la hondura sale falsa (manchas en los bordes del trozo).
+  const { U, P, tri } = datos;
+  const aristas = new Map();
+  for (let t = 0; t < tri.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const a = tri[t + k], b = tri[t + ((k + 1) % 3)];
+      if (a === b) continue;
+      const clave = a < b ? a * U + b : b * U + a;
+      aristas.set(clave, (aristas.get(clave) || 0) + 1);
+    }
+  const borde = new Uint8Array(U);
+  const semillas = [];
+  for (const [clave, n] of aristas) {
+    if (n !== 1) continue; // arista de un solo triángulo = borde
+    for (const u of [Math.floor(clave / U), clave % U])
+      if (borde[u] !== 2) {
+        borde[u] = 2;
+        semillas.push(u);
+      }
+  }
+  for (const u of semillas)
+    vecinos(P[u * 3], P[u * 3 + 1], P[u * 3 + 2], MARGEN_BORDE, (j) => {
+      if (!borde[j]) borde[j] = 1;
+    });
+  return borde;
+}
+
+function ejes3(m) {
+  // Valores y vectores propios de una matriz 3x3 simétrica (Jacobi), de mayor a menor.
+  const a = m.map((f) => f.slice());
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let it = 0; it < 30; it++) {
+    let p = 0, q = 1;
+    if (Math.abs(a[0][2]) > Math.abs(a[p][q])) [p, q] = [0, 2];
+    if (Math.abs(a[1][2]) > Math.abs(a[p][q])) [p, q] = [1, 2];
+    if (Math.abs(a[p][q]) < 1e-9) break;
+    const th = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]);
+    const c = Math.cos(th), s = Math.sin(th);
+    for (let k = 0; k < 3; k++) {
+      const akp = a[k][p], akq = a[k][q];
+      a[k][p] = c * akp - s * akq;
+      a[k][q] = s * akp + c * akq;
+    }
+    for (let k = 0; k < 3; k++) {
+      const apk = a[p][k], aqk = a[q][k];
+      a[p][k] = c * apk - s * aqk;
+      a[q][k] = s * apk + c * aqk;
+    }
+    for (let k = 0; k < 3; k++) {
+      const vkp = v[k][p], vkq = v[k][q];
+      v[k][p] = c * vkp - s * vkq;
+      v[k][q] = s * vkp + c * vkq;
+    }
+  }
+  return [0, 1, 2]
+    .map((i) => ({ valor: a[i][i], vector: new THREE.Vector3(v[0][i], v[1][i], v[2][i]) }))
+    .sort((x, y) => y.valor - x.valor);
+}
+
+function resumirRanuras() {
+  // Junta los puntos de ranura conectados (comparten arista) en ranuras, se queda
+  // con las que van a lo largo de la rueda y las ordena de un borde al otro.
+  const { U, P, N, tri, suelo } = datos;
+  const { ranura } = prof;
+  const padre = new Int32Array(U);
+  for (let i = 0; i < U; i++) padre[i] = i;
+  const raiz = (i) => {
+    while (padre[i] !== i) i = padre[i] = padre[padre[i]];
+    return i;
+  };
+  for (let t = 0; t < tri.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const a = tri[t + k], b = tri[t + ((k + 1) % 3)];
+      if (ranura[a] > 0 && ranura[b] > 0) {
+        const ra = raiz(a), rb = raiz(b);
+        if (ra !== rb) padre[ra] = rb;
+      }
+    }
+  const grupos = new Map();
+  for (let u = 0; u < U; u++)
+    if (ranura[u] > 0) {
+      const r = raiz(u);
+      if (!grupos.has(r)) grupos.set(r, []);
+      grupos.get(r).push(u);
+    }
+  const normal = new THREE.Vector3();
+  for (let u = 0; u < U; u++) if (!suelo[u]) normal.x += N[u * 3], normal.y += N[u * 3 + 1], normal.z += N[u * 3 + 2];
+  normal.normalize();
+
+  let ranuras = [];
+  for (const us of grupos.values()) {
+    if (us.length < 30) continue;
+    const c = new THREE.Vector3();
+    for (const u of us) c.x += P[u * 3], c.y += P[u * 3 + 1], c.z += P[u * 3 + 2];
+    c.divideScalar(us.length);
+    const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (const u of us) {
+      const d = [P[u * 3] - c.x, P[u * 3 + 1] - c.y, P[u * 3 + 2] - c.z];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += d[i] * d[j];
+    }
+    const e = ejes3(m.map((f) => f.map((x) => x / us.length)));
+    const largo = 4 * Math.sqrt(Math.max(e[0].valor, 0));
+    if (largo < LARGO_MIN_RANURA) continue; // motas y cortes cortos (laminillas)
+    // Dirección "de un borde al otro": en un trozo de banda, perpendicular a la
+    // ranura y a la superficie; si la ranura da la vuelta a la rueda (anillo),
+    // la normal de su plano (el eje de la rueda).
+    const anillo = Math.sqrt(Math.max(e[1].valor, 0)) > 30;
+    const travesia = anillo ? e[2].vector.clone() : e[0].vector.clone().cross(normal).normalize();
+    const vals = us.map((u) => ranura[u]).sort((a, b) => a - b);
+    ranuras.push({ us, c, travesia, largo, mm: vals[Math.floor(vals.length / 2)] });
+  }
+  if (!ranuras.length) return [];
+  const ref = ranuras.reduce((a, b) => (b.largo > a.largo ? b : a)).travesia;
+  ranuras = ranuras.filter((r) => Math.abs(r.travesia.dot(ref)) > 0.8); // solo las que van a lo largo
+  for (const r of ranuras) r.pos = r.c.dot(ref);
+  ranuras.sort((a, b) => a.pos - b.pos);
+  const juntas = [];
+  for (const r of ranuras) {
+    const ultima = juntas[juntas.length - 1];
+    if (ultima && Math.abs(r.pos - ultima.pos) < 5) {
+      // la misma ranura partida en dos trozos
+      if (r.us.length > ultima.us.length) Object.assign(ultima, { pos: r.pos, c: r.c });
+      ultima.mm = Math.max(ultima.mm, r.mm);
+      ultima.us = ultima.us.concat(r.us);
+    } else juntas.push(r);
+  }
+  return juntas.map((r) => ({ mm: r.mm, pos: r.pos, us: r.us }));
+}
+
+function mostrarResumen() {
+  const el = $("resumen");
+  const lista = prof?.ranuras || [];
+  if (datos.tamano > TAMANO_MAX_TROZO || lista.length > 6) {
+    // Rueda entera: mezcla flancos, hueco interior y banda. El método es un trozo de banda.
+    el.innerHTML = `<b>Para medir el dibujo, escanea un trozo de banda</b><small>Esto parece la rueda entera: puedes tocar una ranura para ver sus mm, pero el resumen automático solo es fiable con un trozo de banda escaneado de cerca (de un borde al otro, modo Detail).</small>`;
+    el.style.borderLeftColor = "var(--azul)";
+    el.hidden = false;
+    return;
+  }
+  if (!lista.length) {
+    el.innerHTML = `<b>No encuentro ranuras claras</b><small>Escanea de cerca, en modo Detail, un trozo de banda de un borde al otro.</small>`;
+    el.style.borderLeftColor = "var(--gris)";
+    el.hidden = false;
+    return;
+  }
+  const peor = Math.min(...lista.map((r) => r.mm));
+  const s = semaforo(peor);
+  const n = lista.length;
+  const zona = (i) => (n < 3 ? "" : i === 0 || i === n - 1 ? "borde" : "centro");
+  const consejo = {
+    "Ilegal: cambiar ya": "Cambiar el neumático ya: está por debajo del mínimo legal (1,6 mm).",
+    "Cambiar pronto": "Cambiar el neumático pronto: queda poco dibujo.",
+    "Planificar el cambio": "Aún es legal, pero conviene planificar el cambio.",
+    Correcto: "Neumático en buen estado.",
+  }[s[2]];
+  const notas = [];
+  if (n >= 3) {
+    const bordesMm = (lista[0].mm + lista[n - 1].mm) / 2;
+    const centro = lista.slice(1, -1).reduce((a, r) => a + r.mm, 0) / (n - 2);
+    if (centro < bordesMm - 1) notas.push("El centro está más gastado que los bordes: posible exceso de presión.");
+    if (bordesMm < centro - 1) notas.push("Los bordes están más gastados que el centro: posible falta de presión.");
+    if (Math.abs(lista[0].mm - lista[n - 1].mm) > 1) notas.push("Un borde está más gastado que el otro: revisar la alineación.");
+  }
+  el.innerHTML = `
+    <div class="v3-res-cab"><b>${mm(peor)} mm</b><span>${s[2]}</span></div>
+    <p>${consejo}</p>
+    <div class="v3-chips">${lista
+      .map((r, i) => `<span class="v3-chip" style="border-color:${semaforo(r.mm)[1]}">Ranura ${i + 1}${zona(i) ? ` · ${zona(i)}` : ""}<b>${mm(r.mm)} mm</b></span>`)
+      .join("")}</div>
+    ${notas.map((t) => `<p class="v3-nota">⚠ ${t}</p>`).join("")}
+    <small>${n} ranura${n > 1 ? "s" : ""} medida${n > 1 ? "s" : ""} en el escaneo 3D, de un borde al otro (nuevo ≈ 8 mm). Estimación: compárala con el profundímetro.</small>`;
+  el.style.borderLeftColor = s[1];
+  el.hidden = false;
 }
 
 function colorear() {
@@ -437,6 +636,7 @@ async function calcularYColorear() {
   await calcularHondura();
   if (yo !== carga) return;
   colorear();
+  mostrarResumen();
   aplicarModo();
 }
 

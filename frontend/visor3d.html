@@ -7,7 +7,7 @@
   <title>Rodi Vision · Rueda en 3D</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='44' fill='%231d2433'/%3E%3Ccircle cx='50' cy='50' r='20' fill='%23c9ced8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="estilos.css?v=12">
-  <link rel="stylesheet" href="visor3d.css?v=2">
+  <link rel="stylesheet" href="visor3d.css?v=3">
   <script type="importmap">
     {
       "imports": {
@@ -36,16 +36,18 @@
       <div id="lectura" class="v3-lectura" hidden></div>
     </div>
 
+    <div id="resumen" class="v3-resumen" aria-live="polite" hidden></div>
+
     <div class="v3-controles" role="group" aria-label="Vista">
-      <button id="modo-real" class="v3-boton activo" aria-pressed="true">Color real</button>
-      <button id="modo-prof" class="v3-boton" aria-pressed="false">Profundidad</button>
+      <button id="modo-real" class="v3-boton" aria-pressed="false">Color real</button>
+      <button id="modo-prof" class="v3-boton activo" aria-pressed="true">Profundidad</button>
       <button id="rasante" class="v3-boton" aria-pressed="false">Luz rasante</button>
       <button id="girar" class="v3-boton" aria-pressed="false">Girar</button>
       <button id="suelo" class="v3-boton" aria-pressed="false" hidden>Ocultar suelo</button>
       <button id="centrar" class="v3-boton">Centrar</button>
     </div>
 
-    <div id="leyenda" class="v3-leyenda" hidden>
+    <div id="leyenda" class="v3-leyenda">
       <b>Hondura de las ranuras</b>
       <span><i style="background:#c4320a"></i>&lt; 1,6 mm ilegal</span>
       <span><i style="background:#f08c00"></i>1,6–3 cambiar</span>
@@ -55,6 +57,6 @@
     </div>
     <p class="nota v3-ayuda">Un dedo: girar · dos dedos: acercar y mover. Escanea con Scaniverse (modo Detail) un trozo de banda de lado a lado y expórtalo en GLB u OBJ.</p>
   </main>
-  <script type="module" src="visor3d.js?v=4"></script>
+  <script type="module" src="visor3d.js?v=7"></script>
 </body>
 </html>

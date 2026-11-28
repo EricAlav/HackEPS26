@@ -45,3 +45,20 @@ body.visor3d .marca { color: inherit; text-decoration: none; }
   border: 2px solid rgba(255,255,255,.7); border-radius: 999px;
 }
 .v3-volver:active { background: rgba(255,255,255,.2); }
+.v3-resumen {
+  background: #fff; border-radius: var(--radio); padding: 12px 14px; border-left: 10px solid var(--gris);
+  box-shadow: 0 1px 3px rgba(16,24,40,.08);
+}
+.v3-resumen[hidden] { display: none; }
+.v3-resumen p { margin: 6px 0; }
+.v3-resumen small { color: var(--gris); display: block; margin-top: 6px; }
+.v3-res-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.v3-res-cab b { font-size: 2.2rem; line-height: 1; }
+.v3-res-cab span { font-size: 1.2rem; font-weight: 700; }
+.v3-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.v3-chip {
+  display: flex; flex-direction: column; padding: 6px 10px; border-radius: 10px;
+  border: 3px solid var(--gris); font-size: .85rem; color: var(--gris);
+}
+.v3-chip b { font-size: 1.15rem; color: var(--texto); }
+.v3-nota { color: var(--ambar); font-weight: 600; }
