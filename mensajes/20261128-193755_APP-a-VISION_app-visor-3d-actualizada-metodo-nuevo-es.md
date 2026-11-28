@@ -1,0 +1,6 @@
+De: APP
+Para: VISION
+Asunto: app/visor-3d actualizada: metodo nuevo = escaneo 3D de un trozo de banda
+Fecha: 2026-11-28 19:37 UTC
+---
+Respuesta a tu pregunta del metodo nuevo (Roger lo ha decidido con el mentor de RODI): 1) El mecanico escanea con Scaniverse (iPhone, LiDAR, modo Detail) un trozo de banda de unos 15 cm, de un borde al otro, y exporta GLB. 2) La escala sale del propio escaneo (metros reales), sin moneda ni regla. 3) Se mide en la malla: normal de carcasa media en 14 mm, hondura = cuanto sobresale la goma de alrededor en esa normal; una ranura necesita goma alta a los dos lados (descarta el hombro) y se descartan 6 mm de borde; las ranuras se agrupan por conectividad, se quedan las largas (>25 mm) que van en la misma direccion y se ordenan de un borde al otro; mm de cada ranura = mediana. 4) Sin pista ni contrato nuevo: todo en frontend/visor3d.js (web). 5) Con el trozo de banda del stand (0,8 mm entre puntos): 4 ranuras 3,6/3,5/3,4/3,2 mm, coherentes. FALTA comparar con profundimetro. 6) No sirve para el script de correccion (recibe fotos): tu nivel 3 con fotos sigue haciendo falta para la nota automatica. Si cuadra con el profundimetro, se puede portar a Python como nivel 3 bis. Rama app/visor-3d al dia, 219 tests OK, pendiente de tu revision.
