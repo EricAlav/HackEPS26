@@ -105,19 +105,19 @@ def _img():
 
 def test_modelo_que_no_existe_pasa_al_siguiente(monkeypatch):
     monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
-    cli = GeminiConFallos({"gemini-3.6-flash": [404]})
+    cli = GeminiConFallos({"gemini-3.8-flash": [404]})
     assert pedir_lectura_gemini(_img(), client=cli, esperar=lambda s: None).medida == "205/55 R16 91V"
-    assert cli.llamadas == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert cli.llamadas == ["gemini-3.8-flash", "gemini-3.6-flash"]
 
 
 def test_503_reintenta_y_429_pasa_directo_al_siguiente(monkeypatch):
     """503 = saturado un momento (se reintenta); 429 = cuota agotada (reintentar no sirve)."""
     monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
     esperas = []
-    cli = GeminiConFallos({"gemini-3.6-flash": [503, 503, 503], "gemini-3.5-flash-lite": [429]})
+    cli = GeminiConFallos({"gemini-3.8-flash": [503, 503, 503], "gemini-3.6-flash": [429]})
     r = pedir_lectura_gemini(_img(), client=cli, esperar=esperas.append)
     assert r is not None
-    assert cli.llamadas == ["gemini-3.6-flash"] * 3 + ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert cli.llamadas == ["gemini-3.8-flash"] * 3 + ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
     assert len(esperas) == 2 and all(s > 0 for s in esperas)
 
 
@@ -213,4 +213,4 @@ def test_respaldo_no_repite_cuota_compartida():
     """3.6-flash y 3.5-flash comparten cuota diaria en la capa gratuita: no deben ir seguidos."""
     from backend.nivel2_flanco.gemini_vision import MODELOS_GEMINI
 
-    assert "gemini-3.5-flash" not in MODELOS_GEMINI and len(set(MODELOS_GEMINI)) == 3
+    assert "gemini-3.5-flash" not in MODELOS_GEMINI and len(set(MODELOS_GEMINI)) == len(MODELOS_GEMINI) == 4
