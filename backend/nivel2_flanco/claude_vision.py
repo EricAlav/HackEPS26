@@ -38,6 +38,8 @@ class LecturaModelo(BaseModel):
     dot_completo: str | None = Field(None, description="Todo el código DOT legible, p. ej. DOT 4B2X 3423")
     legible: bool = Field(description="False si la foto no permite leer el código con seguridad")
     dudas: list[str] = Field(default_factory=list, description="Caracteres o campos dudosos, en castellano")
+    marcas: list[str] = Field(default_factory=list,
+                              description='Otras marcas del flanco que se lean, p. ej. "XL", "EXTRA LOAD", "M+S", "RUN FLAT", "3PMSF"')
 
 
 # ------------------------------------------------------- normalización (pura)
@@ -156,8 +158,12 @@ Lee exactamente lo que está grabado:
 - dot_fecha: los 4 últimos dígitos del código DOT (semana + año, p. ej. "3423"). Suelen estar
   en un óvalo o recuadro al final del DOT.
 - dot_completo: todo el código DOT que se lea.
-No inventes ni completes caracteres que no se ven: si un campo no se lee, déjalo en null,
-pon legible=false si falta algo importante, y explica en dudas qué carácter es dudoso."""
+- marcas: otras marcas que se vean, como "XL", "EXTRA LOAD", "M+S", "RUN FLAT" o "3PMSF"
+  (no las pongas dentro de medida).
+No inventes ni completes caracteres que no se ven: si un campo no se lee, déjalo en null.
+Pon legible=false solo si NO se puede leer la medida con seguridad (que no se vea el DOT
+no hace ilegible la foto: puede estar en el otro lado del neumático). Explica en dudas
+qué carácter es dudoso."""
 
 
 def pedir_lectura(img_bgr: np.ndarray, client=None) -> LecturaModelo | None:
