@@ -105,6 +105,30 @@ def test_medida_con_confianza_0_no_da_veredicto():
     assert r.resumen != "Neumáticos en buen estado"
 
 
+@pytest.mark.parametrize(
+    "mm_, resumen, rec0",
+    [
+        (1.2, "URGENTE: cambiar este neumático (1,2 mm)", "URGENTE: cambiar este neumático (1,2 mm)"),
+        (2.5, "Cambiar este neumático (2,5 mm)", "Cambiar este neumático (2,5 mm)"),
+        (3.5, "Neumático utilizable; conviene planificar el cambio pronto", "Planificar el cambio de este neumático"),
+        (6.0, "Neumático en buen estado", "Neumático en buen estado (6,0 mm)"),
+    ],
+)
+def test_un_solo_neumatico_sin_ejes(mm_, resumen, rec0):
+    """Modo «Un neumático» de la app (rueda suelta del stand): nada de ejes ni posiciones."""
+    r = informe(neu("DI", mm_, mm_, mm_))
+    assert r.resumen.startswith(resumen)
+    assert r.recomendaciones[0].startswith(rec0)
+    todo = " ".join(r.recomendaciones) + r.resumen
+    assert "eje delantero" not in todo and "eje trasero" not in todo and "DI " not in todo
+    assert "Informe del neumático" in r.html and "Delantero izquierdo" not in r.html
+
+
+def test_un_solo_neumatico_sin_medida():
+    r = informe(neu("DI"))
+    assert r.resumen == "Informe incompleto: falta la medida del dibujo"
+
+
 def test_html_escapa_y_no_tiene_scripts():
     r = informe(neu("DI", 5, 5, 5), matricula="<script>x</script>", vehiculo="Clio & Co")
     assert "<script>" not in r.html and "&lt;script&gt;" in r.html and "Clio &amp; Co" in r.html
