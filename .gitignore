@@ -1,0 +1,32 @@
+# --- Datos de RODI: NO se pueden publicar ni reutilizar fuera de la HackEPS ---
+data/*
+!data/.gitkeep
+*.mp4
+*.mov
+*.zip
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.pdf
+
+# --- Secretos ---
+.env
+*.key
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# --- Node / frontend ---
+node_modules/
+dist/
+
+# --- Sistema / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
