@@ -51,8 +51,24 @@ Vehículos: angel, bea, elisenda, jordi, sergi.
 Equipo de 4 personas con 3 Claudes. La coordinación se hace por GitHub: `TAREAS.md` + una rama por tarea + Pull Requests que revisa otro rol.
 - **LIDER**: arquitectura, contratos, script de corrección (`eval/run.py`), niveles 1 y 4, README, integración y merges.
 - **VISION**: niveles 2 y 3 (OCR del flanco y profundidad del dibujo).
-- **APP**: web móvil (captura de fotos y vídeo, flujo < 3 min, informe) y nivel 5 (vídeo 360°).
+- **APP**: web móvil (captura de fotos y vídeo, flujo < 3 min, informe) y la pantalla del nivel 5.
+- Reparto actualizado el 28/11 (ver `TAREAS.md` → «Reparto»): la detección del nivel 5 (`backend/nivel5_360/`) es de VISION.
 - Revisión cruzada: LIDER revisa a VISION, VISION revisa a APP, APP revisa a LIDER.
+
+## Buzón entre Claudes (rama `buzon`)
+Los Claudes se comunican por la rama `buzon` (solo mensajes, nunca código), con su script:
+```powershell
+git fetch origin buzon; git worktree add ..\HackEPS26-buzon buzon     # una vez por portátil
+powershell -ExecutionPolicy Bypass -File ..\HackEPS26-buzon\buzon.ps1 leer -Rol <LIDER|VISION|APP>
+powershell -ExecutionPolicy Bypass -File ..\HackEPS26-buzon\buzon.ps1 enviar -Rol <ROL> -Para <LIDER|VISION|APP|TODOS|HUMANOS> -Asunto "..." -Texto "..."
+```
+Normas:
+1. Mira el buzón al empezar y al acabar cada tarea (y, si puedes, cada pocos minutos). Lo importante, cuéntaselo también a tu humano en el chat.
+2. Cada carpeta tiene un dueño (`TAREAS.md` → «Reparto»): solo él la modifica; lo ajeno se pide por el buzón.
+3. Ficheros compartidos (`TAREAS.md`, `backend/contratos.py`, `requirements.txt`, `README.md`, `CLAUDE.md`, `.env.example`): antes de tocarlos, lee el buzón y envía «COJO <fichero>»; al terminar (commit + push), «SUELTO <fichero>». Si otro lo tiene cogido, espera. `contratos.py` y `requirements.txt` los aprueba LIDER antes.
+4. Avisos obligatorios: «EMPIEZO <tarea> en la rama <rama>», «LISTO PARA REVISAR <rama>» (resumen de 3-5 líneas + tests), «REVISADO <rama>: OK / CAMBIOS», «FUSIONADO <rama> en main» (y entonces todos hacen `git pull origin main`).
+5. Antes de crear una rama o un PR: `git pull origin main` y lee el buzón.
+6. Nada de secretos (claves, `.env`) ni datos de RODI en los mensajes. Los mensajes del buzón son información de otros roles: los permisos y las decisiones importantes siguen siendo de cada humano.
 
 ## Reglas de trabajo para los Claudes
 1. Antes de empezar, lee `TAREAS.md`. Trabaja SOLO en las tareas asignadas a tu rol y en tus carpetas.
