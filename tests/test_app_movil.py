@@ -5,6 +5,7 @@ prueba el flujo de la app, no la visión. Ejecutar: python -m pytest
 """
 
 import io
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -169,6 +170,77 @@ def test_medida_buena_borra_aviso_de_la_comprobacion(cliente, monkeypatch):
         subir(cliente, id_, "TI", tipo)
     a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TI"]
     assert a["dibujo_estado"] == "listo" and a["repetir"] == {}
+
+
+def test_modo_neumatico_solo_pide_una_rueda_y_sin_video(cliente):
+    r = cliente.post("/api/inspecciones", json={"modo": "neumatico"})
+    assert r.status_code == 201 and r.json()["modo"] == "neumatico"
+    id_ = r.json()["id"]
+    for tipo in ["flanco", *BANDAS]:
+        subir(cliente, id_, "DI", tipo)
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["modo"] == "neumatico" and inf["completa"] is True and inf["faltan"] == []
+    assert [n["posicion"] for n in inf["neumaticos"]] == ["DI"]
+    assert inf["neumaticos"][0]["dibujo"]["minimo_mm"] == 2.4
+
+
+def test_modo_por_defecto_es_vehiculo_y_rechaza_modos_raros(cliente):
+    id_ = crear(cliente)
+    assert cliente.get(f"/api/inspecciones/{id_}").json()["modo"] == "vehiculo"
+    assert cliente.post("/api/inspecciones", json={"modo": "moto"}).status_code == 422
+
+
+def posicion(cx=0.5, cy=0.5, r=0.125):
+    return {"moneda": json.dumps({"cx": cx, "cy": cy, "r": r})}
+
+
+def test_guarda_la_posicion_de_la_moneda_y_la_pasa_al_nivel_3(cliente, monkeypatch):
+    recibido = {}
+
+    def medir_con_monedas(imagenes, referencia, monedas=None):
+        recibido["monedas"] = monedas
+        return MedidaDibujo(interior_mm=5.0, centro_mm=5.0, exterior_mm=5.0, minimo_mm=5.0)
+
+    def comprobar_con_moneda(imagen, moneda=None):
+        recibido.setdefault("comprobar", []).append(moneda)
+        return []
+
+    monkeypatch.setattr(app_movil, "medir_dibujo", medir_con_monedas)
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", comprobar_con_moneda)
+    id_ = crear(cliente)
+    url = f"/api/inspecciones/{id_}/neumaticos/DI"
+    cliente.post(f"{url}/banda_interior", files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=posicion())
+    cliente.post(f"{url}/banda_centro", files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=posicion(0.4, 0.6, 0.1))
+    cliente.post(f"{url}/banda_exterior", files={"foto": ("a.jpg", jpeg(), "image/jpeg")})  # sin posición
+
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["monedas"]["DI-banda_centro"] == {"cx": 0.4, "cy": 0.6, "r": 0.1}
+    assert "DI-banda_exterior" not in insp["monedas"]
+    m = recibido["monedas"]
+    assert (m[0].cx, m[1].cy, m[2]) == (0.5, 0.6, None)  # en orden interior, centro, exterior
+    assert recibido["comprobar"][0].r == 0.125 and recibido["comprobar"][2] is None
+
+
+def test_nivel_3_antiguo_sin_parametro_monedas_sigue_funcionando(cliente, niveles):
+    # El doble de `niveles` no acepta `monedas`: la app no se lo pasa y no rompe.
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        r = cliente.post(
+            f"/api/inspecciones/{id_}/neumaticos/TD/{tipo}",
+            files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data=posicion(),
+        )
+        assert r.status_code == 200
+    assert niveles["dibujo"] == [3]
+
+
+@pytest.mark.parametrize("valor", ['{"cx": 2, "cy": 0.5, "r": 0.1}', '{"cx": 0.5}', "no-es-json"])
+def test_posicion_de_moneda_invalida(cliente, valor):
+    id_ = crear(cliente)
+    r = cliente.post(
+        f"/api/inspecciones/{id_}/neumaticos/DI/banda_centro",
+        files={"foto": ("a.jpg", jpeg(), "image/jpeg")}, data={"moneda": valor},
+    )
+    assert r.status_code == 422
 
 
 def test_un_nivel_que_lanza_no_rompe_la_app(cliente, monkeypatch):

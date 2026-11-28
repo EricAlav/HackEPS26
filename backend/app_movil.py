@@ -18,6 +18,8 @@ Arranque en local (mientras no haya `backend/main.py`):
 
 from __future__ import annotations
 
+import inspect
+import json
 import logging
 import os
 import re
@@ -28,7 +30,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -52,6 +54,37 @@ except ImportError:  # pragma: no cover
 
     def comprobar_foto_banda(imagen: bytes) -> list[str]:
         return []
+
+
+class PosicionMoneda(BaseModel):
+    """Dónde está la moneda en la foto final (plantilla de la cámara o toque del usuario).
+
+    Proporciones 0-1: `cx` y `r` respecto al ANCHO, `cy` respecto al ALTO.
+    Provisional hasta que esté en contratos.py (petición APP-3 en TAREAS.md).
+    """
+
+    cx: float = Field(ge=0, le=1)
+    cy: float = Field(ge=0, le=1)
+    r: float = Field(gt=0, le=0.5)
+
+
+def _acepta(funcion, parametro: str) -> bool:
+    """¿La función de otro rol acepta ya este parámetro? (así no rompemos nada si aún no)."""
+    try:
+        return parametro in inspect.signature(funcion).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _moneda_para_nivel(m: PosicionMoneda | None):
+    """Convierte al modelo del contrato si ya existe; si no, pasa el nuestro."""
+    if m is None:
+        return None
+    try:
+        from backend.contratos import PosicionMoneda as PosicionContrato  # type: ignore[attr-defined]
+    except ImportError:
+        return m
+    return PosicionContrato.model_validate(m.model_dump())
 
 log = logging.getLogger("app_movil")
 
@@ -95,14 +128,21 @@ class AnalisisNeumatico(BaseModel):
     repetir: dict[TipoFoto, str] = Field(default_factory=dict)
 
 
+Modo = Literal["vehiculo", "neumatico"]  # revisión completa o un solo neumático (stand / rueda suelta)
+
+
 class NuevaInspeccion(BaseModel):
     matricula: str = Field(default="", max_length=20)
+    modo: Modo = "vehiculo"
 
 
 class Inspeccion(BaseModel):
     id: str
     matricula: str = ""
+    modo: Modo = "vehiculo"
     creada: datetime
+    # Posición de la moneda en cada foto de banda: monedas["DI-banda_centro"]
+    monedas: dict[str, PosicionMoneda] = Field(default_factory=dict)
     # fotos[pos][tipo] = nombre del archivo en la carpeta de la inspección
     fotos: dict[Posicion, dict[TipoFoto, str]] = Field(default_factory=dict)
     # versión de cada foto (sube al repetirla): descarta análisis obsoletos
@@ -110,15 +150,20 @@ class Inspeccion(BaseModel):
     analisis: dict[Posicion, AnalisisNeumatico] = Field(default_factory=dict)
     video: str | None = None
 
+    def posiciones(self) -> list[Posicion]:
+        """Ruedas que entran en esta revisión (modo neumático: una sola, se guarda como DI)."""
+        return [Posicion.DI] if self.modo == "neumatico" else ORDEN_RECORRIDO
+
     def faltan(self) -> list[str]:
         """Capturas que faltan, en el orden del recorrido."""
         res = [
             f"{pos.value}-{tipo.value}"
-            for pos in ORDEN_RECORRIDO
+            for pos in self.posiciones()
             for tipo in TipoFoto
             if tipo not in self.fotos.get(pos, {})
         ]
-        return res + ([] if self.video else ["video"])
+        necesita_video = self.modo == "vehiculo" and not self.video
+        return res + (["video"] if necesita_video else [])
 
     def analizando(self) -> bool:
         return any("analizando" in (a.flanco_estado, a.dibujo_estado) for a in self.analisis.values())
@@ -135,6 +180,7 @@ class NeumaticoRevision(BaseModel):
 class Informe(BaseModel):
     inspeccion_id: str
     matricula: str
+    modo: Modo = "vehiculo"
     completa: bool
     faltan: list[str]
     analizando: bool  # aún hay análisis en curso: el informe puede cambiar
@@ -277,11 +323,17 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
         insp = cargar(id_)
         nombres = [insp.fotos.get(pos, {}).get(b) for b in BANDAS]
         versiones = [insp.versiones.get(_clave(pos, b)) for b in BANDAS]
+        monedas = [insp.monedas.get(_clave(pos, b)) for b in BANDAS]
     if not all(nombres):
         return
     try:
         imagenes = [(_dir_inspeccion(id_) / n).read_bytes() for n in nombres]
-        medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR)
+        if any(monedas) and _acepta(medir_dibujo, "monedas"):
+            medida = medir_dibujo(
+                imagenes, Referencia.MONEDA_1EUR, monedas=[_moneda_para_nivel(m) for m in monedas]
+            )
+        else:
+            medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR)
     except Exception as e:
         log.exception("medir_dibujo ha fallado")
         medida = MedidaDibujo(errores=[f"error interno del nivel 3: {type(e).__name__}"])
@@ -301,10 +353,14 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
         guardar(insp)
 
 
-def comprobar_banda(imagen: bytes) -> str | None:
+def comprobar_banda(imagen: bytes, moneda: PosicionMoneda | None = None) -> str | None:
     """Comprobación rápida de UNA foto de banda (VISION). Devuelve el motivo para repetirla o None."""
     try:
-        problemas = [p for p in comprobar_foto_banda(imagen) if not _es_error_de_sistema(p)]
+        if moneda is not None and _acepta(comprobar_foto_banda, "moneda"):
+            resultado = comprobar_foto_banda(imagen, moneda=_moneda_para_nivel(moneda))
+        else:
+            resultado = comprobar_foto_banda(imagen)
+        problemas = [p for p in resultado if not _es_error_de_sistema(p)]
     except Exception:
         log.exception("comprobar_foto_banda ha fallado")
         return None
@@ -328,6 +384,7 @@ def crear_inspeccion(datos: NuevaInspeccion | None = None) -> Inspeccion:
     insp = Inspeccion(
         id=uuid.uuid4().hex,
         matricula=datos.matricula.strip().upper(),
+        modo=datos.modo,
         creada=datetime.now(timezone.utc),
     )
     guardar(insp)
@@ -341,15 +398,27 @@ def ver_inspeccion(id_: str) -> Inspeccion:
 
 @router.post("/inspecciones/{id_}/neumaticos/{pos}/{tipo}", response_model=Inspeccion)
 def subir_foto(
-    id_: str, pos: Posicion, tipo: TipoFoto, tareas: BackgroundTasks, foto: UploadFile = File(...)
+    id_: str,
+    pos: Posicion,
+    tipo: TipoFoto,
+    tareas: BackgroundTasks,
+    foto: UploadFile = File(...),
+    moneda: str | None = Form(None, description='JSON {"cx","cy","r"} (0-1): dónde está la moneda en la foto'),
 ) -> Inspeccion:
     cargar(id_)  # 404 si no existe
     if not (foto.content_type or "").startswith("image/"):
         raise HTTPException(415, "Se esperaba una imagen")
+    posicion_moneda = None
+    if moneda and tipo in BANDAS:
+        try:
+            posicion_moneda = PosicionMoneda.model_validate(json.loads(moneda))
+        except ValueError:
+            raise HTTPException(422, "Posición de la moneda no válida")
     nombre = f"{pos.value}_{tipo.value}{_extension(foto, '.jpg')}"
     _guardar_subida(foto, _dir_inspeccion(id_) / nombre, MAX_FOTO)
     # Banda: comprobación rápida y local ANTES de responder, para avisar al momento.
-    aviso = comprobar_banda((_dir_inspeccion(id_) / nombre).read_bytes()) if tipo in BANDAS else None
+    ruta = _dir_inspeccion(id_) / nombre
+    aviso = comprobar_banda(ruta.read_bytes(), posicion_moneda) if tipo in BANDAS else None
 
     with _candado(id_):
         insp = cargar(id_)
@@ -359,6 +428,10 @@ def subir_foto(
         insp.fotos.setdefault(pos, {})[tipo] = nombre
         clave = _clave(pos, tipo)
         insp.versiones[clave] = insp.versiones.get(clave, 0) + 1
+        if posicion_moneda:
+            insp.monedas[clave] = posicion_moneda
+        else:
+            insp.monedas.pop(clave, None)  # foto repetida sin posición: no reutilizar la vieja
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.repetir.pop(tipo, None)
         if aviso:
@@ -407,7 +480,7 @@ def informe(id_: str) -> Informe:
     """Junta lo capturado y lo analizado y pide el informe al nivel 4."""
     insp = cargar(id_)
     neumaticos = []
-    for pos in ORDEN_RECORRIDO:
+    for pos in insp.posiciones():
         a = insp.analisis.get(pos, AnalisisNeumatico())
         neumaticos.append(
             NeumaticoRevision(
@@ -434,6 +507,7 @@ def informe(id_: str) -> Informe:
     return Informe(
         inspeccion_id=insp.id,
         matricula=insp.matricula,
+        modo=insp.modo,
         completa=not faltan,
         faltan=faltan,
         analizando=insp.analizando(),
