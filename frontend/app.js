@@ -407,17 +407,24 @@ function tarjetaRueda(pos, { compacta = false } = {}) {
 }
 
 // ---------------------------------------------------------------- vistas
+// Iconos propios en SVG: el emoji de la rueda (Unicode 14) sale como un cuadrado en muchos equipos.
+const ICONO_RUEDA = `<svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#1d2433"/><circle cx="20" cy="20" r="18" fill="none" stroke="#5b6475" stroke-width="2" stroke-dasharray="3 3"/><circle cx="20" cy="20" r="9" fill="#c9ced8"/><circle cx="20" cy="20" r="3" fill="#5b6475"/></svg>`;
+const ICONO_3D = `<svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><path d="M20 3 36 12v16L20 37 4 28V12z" fill="#e8efff" stroke="#0b3d91" stroke-width="2.5" stroke-linejoin="round"/><path d="M4 12l16 9 16-9M20 21v16" fill="none" stroke="#0b3d91" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
+
 function vistaInicio() {
   const hayPrevia = estado.id && pasoPendiente > 0;
   return `
     <p class="paso">Revisión de entrada</p>
     <h1>¿Qué vas a revisar?</h1>
     <button class="opcion" id="modo-neumatico">
-      <span class="icono">🛞</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
+      <span class="icono">${ICONO_RUEDA}</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
     </button>
     <button class="opcion" id="modo-vehiculo">
       <span class="icono">🚗</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
     </button>
+    <a class="opcion" id="ver-3d" href="visor3d.html">
+      <span class="icono">${ICONO_3D}</span><span><b>Ver la rueda en 3D</b><br><small>Escaneo con Scaniverse: girarla con el dedo y ver la hondura de cada ranura</small></span>
+    </a>
     <label class="campo">Matrícula <small>(opcional)</small>
       <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="${h(estado.matricula)}">
     </label>

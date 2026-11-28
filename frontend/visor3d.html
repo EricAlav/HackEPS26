@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b3d91">
+  <title>Rodi Vision · Rueda en 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='44' fill='%231d2433'/%3E%3Ccircle cx='50' cy='50' r='20' fill='%23c9ced8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilos.css?v=12">
+  <link rel="stylesheet" href="visor3d.css?v=1">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="visor3d">
+  <header class="barra">
+    <a class="marca" href="./">Rodi Vision</a>
+    <span class="titulo-barra">Rueda en 3D</span>
+  </header>
+  <main class="v3-main">
+    <div class="v3-fila">
+      <select id="lista" aria-label="Escaneo"></select>
+      <label class="boton secundario v3-subir">Subir escaneo
+        <input id="subir" type="file" multiple accept=".glb,.obj,.mtl,.jpg,.jpeg,.png,.ply,.stl" hidden>
+      </label>
+    </div>
+
+    <div id="escena" class="v3-escena">
+      <div id="estado" class="v3-estado">Cargando…</div>
+      <div id="lectura" class="v3-lectura" hidden></div>
+    </div>
+
+    <div class="v3-controles" role="group" aria-label="Vista">
+      <button id="modo-real" class="v3-boton activo" aria-pressed="true">Color real</button>
+      <button id="modo-prof" class="v3-boton" aria-pressed="false">Profundidad</button>
+      <button id="rasante" class="v3-boton" aria-pressed="false">Luz rasante</button>
+      <button id="girar" class="v3-boton" aria-pressed="false">Girar</button>
+      <button id="suelo" class="v3-boton" aria-pressed="false" hidden>Ocultar suelo</button>
+      <button id="centrar" class="v3-boton">Centrar</button>
+    </div>
+
+    <div id="leyenda" class="v3-leyenda" hidden>
+      <b>Hondura de las ranuras</b>
+      <span><i style="background:#c4320a"></i>&lt; 1,6 mm ilegal</span>
+      <span><i style="background:#f08c00"></i>1,6–3 cambiar</span>
+      <span><i style="background:#f2c200"></i>3–4 planificar</span>
+      <span><i style="background:#18a058"></i>&gt; 4 correcto</span>
+      <small>Toca una ranura para ver sus mm. Medida aproximada sacada del escaneo.</small>
+    </div>
+    <p class="nota v3-ayuda">Un dedo: girar · dos dedos: acercar y mover. Escanea con Scaniverse (modo Detail) un trozo de banda de lado a lado y expórtalo en GLB u OBJ.</p>
+  </main>
+  <script type="module" src="visor3d.js?v=4"></script>
+</body>
+</html>
