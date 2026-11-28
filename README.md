@@ -72,7 +72,7 @@ python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta
 
 ## Servicios utilizados
 
-- **Gemini 3.x (`gemini-3.6-flash`, con `gemini-3.5-flash` y `gemini-3.1-flash-lite` de respaldo; Google, capa gratuita)** para leer el flanco (nivel 2). Si un modelo está saturado, se reintenta y se pasa al siguiente. Alternativa: **Claude (Anthropic)**, con `RODI_PROVEEDOR_VISION=claude`. Es el único servicio externo.
+- **Gemini 3.x (`gemini-3.6-flash`, con `gemini-3.5-flash-lite` y `gemini-3.1-flash-lite` de respaldo; Google, capa gratuita)** para leer el flanco (nivel 2) y analizar el vídeo 360° (nivel 5). Si un modelo está saturado o sin cuota, se pasa al siguiente. La capa gratuita da unas 20 peticiones al día por modelo (unas 60 en total con el respaldo). Alternativa: **Claude (Anthropic)**, con `RODI_PROVEEDOR_VISION=claude`. Es el único servicio externo.
 - **OpenCV + NumPy** (local, sin API): medida de la profundidad con la moneda de 1 € (nivel 3) y realce de la foto del flanco.
 - **FastAPI + Uvicorn** (local): backend y web móvil.
 - **pydantic**: contratos entre módulos y salida estructurada del modelo de visión.
