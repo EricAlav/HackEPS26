@@ -1,0 +1,240 @@
+"""Tests de la API de la web móvil (APP-1).
+
+Los niveles 2 y 3 se sustituyen por dobles (sin API ni fotos reales): aquí se
+prueba el flujo de la app, no la visión. Ejecutar: python -m pytest
+"""
+
+import io
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend import app_movil
+from backend.contratos import CodigoNeumatico, Estado, LecturaFlanco, MedidaDibujo
+
+BANDAS = ["banda_interior", "banda_centro", "banda_exterior"]
+POSICIONES = ["DI", "TI", "TD", "DD"]
+
+
+def jpeg(color=(90, 90, 90)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def niveles(monkeypatch):
+    """Dobles de los niveles 2 y 3; `llamadas` permite comprobar qué se analizó."""
+    llamadas = {"flanco": 0, "dibujo": []}
+
+    def leer_flanco(imagen: bytes) -> LecturaFlanco:
+        llamadas["flanco"] += 1
+        return LecturaFlanco(
+            texto_detectado="205/55 R16 91V",
+            codigo=CodigoNeumatico(texto_original="205/55 R16 91V", valido=True),
+            confianza=0.9,
+        )
+
+    def medir_dibujo(imagenes, referencia):
+        llamadas["dibujo"].append(len(imagenes))
+        return MedidaDibujo(interior_mm=5.1, centro_mm=4.8, exterior_mm=2.4, minimo_mm=2.4, estado=Estado.CAMBIAR)
+
+    monkeypatch.setattr(app_movil, "leer_flanco", leer_flanco)
+    monkeypatch.setattr(app_movil, "medir_dibujo", medir_dibujo)
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda imagen: [])  # foto buena
+    return llamadas
+
+
+@pytest.fixture
+def cliente(tmp_path, monkeypatch, niveles):
+    monkeypatch.setenv("RODI_INSPECCIONES_DIR", str(tmp_path))
+    return TestClient(app_movil.crear_app())
+
+
+def crear(cliente, matricula="1234 abc"):
+    r = cliente.post("/api/inspecciones", json={"matricula": matricula})
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+def subir(cliente, id_, pos, tipo, datos=None, mime="image/jpeg"):
+    return cliente.post(
+        f"/api/inspecciones/{id_}/neumaticos/{pos}/{tipo}",
+        files={"foto": ("f.jpg", jpeg() if datos is None else datos, mime)},
+    )
+
+
+def test_flujo_completo_con_analisis(cliente, niveles):
+    id_ = crear(cliente)
+    for pos in POSICIONES:
+        for tipo in ["flanco", *BANDAS]:
+            assert subir(cliente, id_, pos, tipo).status_code == 200
+    r = cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"\x00" * 100, "video/mp4")})
+    assert r.status_code == 200
+
+    # 4 flancos analizados y 4 dibujos, cada uno con sus 3 fotos.
+    assert niveles["flanco"] == 4
+    assert niveles["dibujo"] == [3, 3, 3, 3]
+
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["matricula"] == "1234 ABC"
+    assert inf["completa"] is True and inf["faltan"] == [] and inf["analizando"] is False
+    assert [n["posicion"] for n in inf["neumaticos"]] == POSICIONES
+    di = inf["neumaticos"][0]
+    assert di["dibujo"]["minimo_mm"] == 2.4 and di["dibujo"]["estado"] == "cambiar"
+    assert di["flanco"]["codigo"]["texto_original"] == "205/55 R16 91V"
+    assert di["repetir"] == {}
+    assert inf["cliente"] is not None  # nivel 4 (stub por ahora) recibe los datos
+
+    foto = cliente.get(di["fotos"]["banda_centro"])
+    assert foto.status_code == 200 and foto.content == jpeg()
+    assert cliente.get(inf["video"]).status_code == 200
+
+
+def test_dibujo_espera_a_las_tres_bandas(cliente, niveles):
+    id_ = crear(cliente)
+    subir(cliente, id_, "DI", "banda_interior")
+    insp = subir(cliente, id_, "DI", "banda_centro").json()
+    assert niveles["dibujo"] == []
+    assert insp["analisis"]["DI"]["dibujo_estado"] == "esperando fotos"
+    subir(cliente, id_, "DI", "banda_exterior")
+    assert niveles["dibujo"] == [3]
+    assert cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]["dibujo_estado"] == "listo"
+
+
+def test_pide_repetir_la_foto_de_banda_sin_moneda(cliente, monkeypatch):
+    monkeypatch.setattr(
+        app_movil,
+        "medir_dibujo",
+        lambda imgs, ref: MedidaDibujo(
+            interior_mm=5.0, exterior_mm=4.0, minimo_mm=4.0, errores=["foto 2 (centro): no se ve la moneda"]
+        ),
+    )
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "TD", tipo)
+    repetir = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TD"]["repetir"]
+    assert list(repetir) == ["banda_centro"]
+
+    # Al repetirla, el aviso desaparece y se vuelve a medir.
+    monkeypatch.setattr(app_movil, "medir_dibujo", lambda imgs, ref: MedidaDibujo(centro_mm=4.5, minimo_mm=4.0))
+    subir(cliente, id_, "TD", "banda_centro")
+    assert cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TD"]["repetir"] == {}
+
+
+def test_pide_repetir_flanco_ilegible_pero_no_si_falla_la_api(cliente, monkeypatch):
+    id_ = crear(cliente)
+    monkeypatch.setattr(
+        app_movil, "leer_flanco",
+        lambda img: LecturaFlanco(errores=["foto poco legible: repetir con luz rasante (linterna de lado)"]),
+    )
+    subir(cliente, id_, "DD", "flanco")
+    repetir = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DD"]["repetir"]
+    assert "rasante" in repetir["flanco"]
+
+    monkeypatch.setattr(
+        app_movil, "leer_flanco",
+        lambda img: LecturaFlanco(errores=["error al llamar a la API de visión: AuthenticationError: sin key"]),
+    )
+    subir(cliente, id_, "DD", "flanco")
+    assert cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DD"]["repetir"] == {}
+
+
+def test_comprobacion_rapida_de_banda_avisa_en_la_respuesta(cliente, monkeypatch):
+    monkeypatch.setattr(
+        app_movil, "comprobar_foto_banda",
+        lambda img: ["la moneda sale muy pequeña: acerca el móvil (a un palmo)"],
+    )
+    id_ = crear(cliente)
+    insp = subir(cliente, id_, "DI", "banda_interior").json()
+    assert "acerca el móvil" in insp["analisis"]["DI"]["repetir"]["banda_interior"]
+
+    # Errores internos de la comprobación no son culpa de la foto.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["error interno al comprobar la foto: X"])
+    insp = subir(cliente, id_, "DI", "banda_centro").json()
+    assert "banda_centro" not in insp["analisis"]["DI"]["repetir"]
+
+    # El flanco no pasa por la comprobación de banda.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["no se ve la moneda"])
+    insp = subir(cliente, id_, "DI", "flanco").json()
+    assert "flanco" not in insp["analisis"]["DI"]["repetir"]
+
+
+def test_medida_buena_borra_aviso_de_la_comprobacion(cliente, monkeypatch):
+    # La comprobación rápida duda de la foto exterior, pero el nivel 3 la mide bien → sin aviso.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["la foto está movida"])
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "TI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TI"]
+    assert a["dibujo_estado"] == "listo" and a["repetir"] == {}
+
+
+def test_un_nivel_que_lanza_no_rompe_la_app(cliente, monkeypatch):
+    def explota(*_):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(app_movil, "leer_flanco", explota)
+    id_ = crear(cliente)
+    assert subir(cliente, id_, "DI", "flanco").status_code == 200
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]
+    assert a["flanco_estado"] == "listo" and a["flanco"]["errores"]
+    assert a["repetir"] == {}  # es un fallo nuestro, no de la foto
+
+
+def test_motivos_repetir_dibujo_sin_medidas():
+    m = MedidaDibujo(errores=["no se ha detectado ninguna moneda"])
+    assert set(app_movil.motivos_repetir_dibujo(m)) == set(app_movil.BANDAS)
+    assert app_movil.motivos_repetir_dibujo(MedidaDibujo(errores=["nivel 3 no implementado todavía"])) == {}
+
+
+def test_informe_incompleto_lista_lo_que_falta(cliente):
+    id_ = crear(cliente, "")
+    subir(cliente, id_, "DI", "flanco")
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["completa"] is False
+    assert inf["faltan"][0] == "DI-banda_interior" and inf["faltan"][-1] == "video"
+    assert inf["neumaticos"][1]["fotos"] == {}
+
+
+def test_repetir_foto_sustituye_la_anterior(cliente, tmp_path):
+    id_ = crear(cliente)
+    subir(cliente, id_, "DD", "flanco", mime="image/png")
+    cliente.post(f"/api/inspecciones/{id_}/neumaticos/DD/flanco", files={"foto": ("b.png", jpeg(), "image/png")})
+    archivos = sorted(p.name for p in (tmp_path / id_).iterdir())
+    assert archivos == ["DD_flanco.png", "inspeccion.json"]
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["versiones"]["DD-flanco"] == 2
+
+
+@pytest.mark.parametrize(
+    "ruta, campo, tipo, codigo",
+    [
+        ("neumaticos/DI/flanco", "foto", "text/plain", 415),  # no es imagen
+        ("neumaticos/XX/flanco", "foto", "image/jpeg", 422),  # posición inválida
+        ("neumaticos/DI/banda", "foto", "image/jpeg", 422),  # tipo antiguo: ya no existe
+        ("video", "video", "image/jpeg", 415),  # no es vídeo
+    ],
+)
+def test_validaciones(cliente, ruta, campo, tipo, codigo):
+    id_ = crear(cliente)
+    r = cliente.post(f"/api/inspecciones/{id_}/{ruta}", files={campo: ("x", jpeg(), tipo)})
+    assert r.status_code == codigo
+
+
+def test_archivo_vacio(cliente):
+    id_ = crear(cliente)
+    assert subir(cliente, id_, "DI", "flanco", datos=b"").status_code == 400
+
+
+def test_ids_y_archivos_no_validos(cliente):
+    assert cliente.get("/api/inspecciones/noesunuuid/informe").status_code == 404
+    id_ = crear(cliente)
+    # Solo se sirven archivos registrados en la inspección.
+    assert cliente.get(f"/api/inspecciones/{id_}/archivos/inspeccion.json").status_code == 404
+
+
+def test_frontend_se_sirve(cliente):
+    r = cliente.get("/")
+    assert r.status_code == 200 and "Rodi Vision" in r.text
