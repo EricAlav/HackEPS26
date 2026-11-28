@@ -68,7 +68,7 @@ python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta
 - **Nivel 2:** cada imagen es un elemento (una foto del flanco).
 - **Nivel 3:** cada subcarpeta (1-3 fotos de la misma banda) es un elemento, o las imágenes sueltas agrupadas por prefijo (`neu01_1.jpg`, `neu01_2.jpg` → `neu01`). La zona sale del nombre: `neu01_interior.jpg`, `neu01_centro.jpg`, `neu01_exterior.jpg` (o `_1`, `_2`, `_3`). Se envían en orden interior, centro, exterior, y si falta una zona su hueco queda vacío.
 - En PowerShell usad `--salida` en vez de `> fichero`, porque PowerShell 5.1 guarda la redirección en UTF-16.
-- Formato de salida **provisional**: lista de `{id, nivel, ok, resultado, error}`. Está pendiente de confirmar con RODI y se cambia en `a_salida()` de `eval/run.py`.
+- Formato de salida: lista de `{id, nivel, ok, resultado, error}`, definido en `a_salida()` de `eval/run.py`. RODI ha confirmado que no habrá imágenes de test final (valoran la demo en directo), así que el script queda como herramienta para probar los niveles 1-3 por lotes.
 
 ## Servicios utilizados
 
