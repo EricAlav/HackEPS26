@@ -44,9 +44,15 @@ def interpretar(lectura: LecturaModelo, hoy: date | None = None) -> LecturaFlanc
     if codigo is not None:
         errores += [e for e in codigo.errores if e not in errores]
 
+    # Que no se vea el DOT no es culpa de la foto: la fecha completa suele estar
+    # grabada solo en un lado del neumático (a veces el interior). No baja tanto la
+    # confianza, para que la app no pida repetir la foto por eso.
+    solo_falta_dot = problemas == ["no se ha leído la fecha DOT"]
+    if solo_falta_dot:
+        errores[errores.index(problemas[0])] = "no se ve la fecha DOT (puede estar en el otro lado del neumático)"
     if lectura.legible and not problemas and not lectura.dudas:
         confianza = 0.9
-    elif medida and not problemas:
+    elif medida and (not problemas or solo_falta_dot):
         confianza = 0.6
     else:
         confianza = 0.2

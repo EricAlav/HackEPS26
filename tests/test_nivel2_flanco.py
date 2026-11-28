@@ -58,6 +58,12 @@ def test_interpretar_con_sufijos_no_pierde_la_medida(medida):
     assert r.codigo is not None and not any("no se ha leído la medida" in e for e in r.errores)
 
 
+def test_sin_dot_no_obliga_a_repetir():
+    """La app pide repetir si confianza < 0,5: un DOT ausente no debe provocarlo."""
+    r = interpretar(LecturaModelo(medida="205/55 R16 91V", dot_fecha=None, legible=True), hoy=HOY)
+    assert r.confianza >= 0.5 and any("otro lado" in e for e in r.errores)
+
+
 def test_interpretar_marca_ilegible():
     r = interpretar(LecturaModelo(medida="205/55 R16 91V", dot_fecha="34 23", legible=False), hoy=HOY)
     assert "luz rasante" in r.errores[0] and r.confianza < 0.9
