@@ -46,10 +46,17 @@ def interpretar(lectura: LecturaModelo, hoy: date | None = None, metodo: str = M
             medida = lectura.medida.strip()
     dot = re.sub(r"\D", "", lectura.dot_fecha or "") or None
     problemas = validar(medida, dot, hoy.year)
-    texto = " ".join(t for t in (lectura.medida, lectura.dot_completo or lectura.dot_fecha) if t)
+    problemas_dot = [p for p in problemas if "DOT" in p]
+    medida_ok = medida is not None and len(problemas_dot) == len(problemas)
+    marcas = " ".join(lectura.marcas)
+    texto = " ".join(t for t in (lectura.medida, marcas, lectura.dot_completo or lectura.dot_fecha) if t)
 
-    errores = list(problemas)
-    if not lectura.legible:
+    # Que no se vea el DOT no es culpa de la foto: la fecha completa suele estar
+    # grabada solo en un lado del neumático (a veces el interior). Se avisa, pero
+    # con la medida bien leída la foto es buena (la app no pide repetirla).
+    errores = ["no se ve la fecha DOT (puede estar en el otro lado del neumático)"
+               if p == "no se ha leído la fecha DOT" else p for p in problemas]
+    if not lectura.legible and not medida_ok:
         errores.insert(0, "foto poco legible: repetir con luz rasante (linterna de lado)")
     errores += [f"duda: {d}" for d in lectura.dudas]
 
@@ -57,16 +64,10 @@ def interpretar(lectura: LecturaModelo, hoy: date | None = None, metodo: str = M
     if codigo is not None:
         errores += [e for e in codigo.errores if e not in errores]
 
-    # Que no se vea el DOT no es culpa de la foto: la fecha completa suele estar
-    # grabada solo en un lado del neumático (a veces el interior). No baja tanto la
-    # confianza, para que la app no pida repetir la foto por eso.
-    solo_falta_dot = problemas == ["no se ha leído la fecha DOT"]
-    if solo_falta_dot:
-        errores[errores.index(problemas[0])] = "no se ve la fecha DOT (puede estar en el otro lado del neumático)"
-    if lectura.legible and not problemas and not lectura.dudas:
-        confianza = 0.9
-    elif medida and (not problemas or solo_falta_dot):
-        confianza = 0.6
+    if medida_ok and not problemas_dot and not lectura.dudas and lectura.legible:
+        confianza = 0.9  # medida + DOT, sin dudas
+    elif medida_ok:
+        confianza = 0.7  # medida bien leída; falta el DOT o hay alguna duda menor
     else:
         confianza = 0.2
     return LecturaFlanco(texto_detectado=texto, codigo=codigo, confianza=confianza, metodo=metodo, errores=errores)

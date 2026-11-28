@@ -1,15 +1,23 @@
-"""Nivel 2 · Leer el flanco con la API de Gemini (proveedor alternativo a Claude).
+"""Nivel 2 · Leer el flanco con la API de Gemini (proveedor principal).
 
 Misma idea que claude_vision.py: foto original + versión realzada (CLAHE) y salida
 estructurada con el MISMO modelo LecturaModelo, para reutilizar la normalización,
 la validación y el parser del nivel 1 sin tocarlos.
 
-Se elige con RODI_PROVEEDOR_VISION=gemini en el .env (por defecto: claude).
-Necesita GEMINI_API_KEY en el .env (nunca en el código).
+Robustez para la demo en directo:
+  - Lista de modelos en orden de preferencia: si uno no existe para la clave (404)
+    se pasa al siguiente; si está saturado (503) o hay límite de uso (429) se
+    reintenta con espera y, si sigue, se pasa al siguiente.
+  - GEMINI_VISION_MODEL en el .env cambia la lista (separada por comas).
+
+Se elige con RODI_PROVEEDOR_VISION=gemini en el .env. Necesita GEMINI_API_KEY.
 """
 from __future__ import annotations
 
+import logging
 import os
+import time
+from typing import Callable
 
 import cv2
 import numpy as np
@@ -21,7 +29,14 @@ from backend.nivel2_flanco.claude_vision import (
     realzar_relieve,
 )
 
-MODELO_GEMINI = "gemini-2.5-flash"
+log = logging.getLogger("nivel2.gemini")
+
+# Probados el 28/11/2026 con una clave nueva de AI Studio (los 2.5 ya dan 404 a claves nuevas).
+MODELOS_GEMINI = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
+MODELO_GEMINI = MODELOS_GEMINI[0]
+REINTENTOS_POR_MODELO = 2  # intentos extra ante 503/429 antes de pasar al siguiente modelo
+CODIGOS_SATURADO = {429, 500, 503}
+CODIGOS_NO_EXISTE = {404}
 
 
 def _jpeg(img: np.ndarray) -> bytes:
@@ -37,11 +52,31 @@ def _cargar_env() -> None:
     load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
 
 
-def pedir_lectura_gemini(img_bgr: np.ndarray, client=None, modelo: str | None = None) -> LecturaModelo | None:
-    """Foto del flanco → lo que lee Gemini. None si no hay clave o no responde.
+def modelos_configurados() -> list[str]:
+    """Modelos a probar, en orden: GEMINI_VISION_MODEL (separados por comas) o los de serie."""
+    valor = os.getenv("GEMINI_VISION_MODEL", "")
+    elegidos = [m.strip() for m in valor.split(",") if m.strip()]
+    return elegidos or list(MODELOS_GEMINI)
 
-    Las excepciones de red/API se dejan subir: leer_flanco las convierte en
-    errores=[...] con el motivo, que es más útil que un None mudo.
+
+def _codigo(e: Exception) -> int | None:
+    for atr in ("code", "status_code"):
+        v = getattr(e, atr, None)
+        if isinstance(v, int):
+            return v
+    return None
+
+
+def pedir_lectura_gemini(
+    img_bgr: np.ndarray,
+    client=None,
+    modelo: str | None = None,
+    esperar: Callable[[float], None] | None = None,
+) -> LecturaModelo | None:
+    """Foto del flanco → lo que lee Gemini. None si responde vacío.
+
+    Si fallan todos los modelos, lanza la última excepción con el motivo:
+    leer_flanco la convierte en errores=[...].
     """
     from google import genai
     from google.genai import types
@@ -54,18 +89,34 @@ def pedir_lectura_gemini(img_bgr: np.ndarray, client=None, modelo: str | None = 
         client = genai.Client(api_key=clave)
 
     img = _redimensionar(img_bgr)
-    resp = client.models.generate_content(
-        model=modelo or os.getenv("GEMINI_VISION_MODEL", MODELO_GEMINI),
-        contents=[
-            types.Part.from_bytes(data=_jpeg(img), mime_type="image/jpeg"),
-            types.Part.from_bytes(data=_jpeg(realzar_relieve(img)), mime_type="image/jpeg"),
-            INSTRUCCIONES,
-        ],
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=LecturaModelo,
-            temperature=0.1,
-        ),
+    contenido = [
+        types.Part.from_bytes(data=_jpeg(img), mime_type="image/jpeg"),
+        types.Part.from_bytes(data=_jpeg(realzar_relieve(img)), mime_type="image/jpeg"),
+        INSTRUCCIONES,
+    ]
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=LecturaModelo,
+        temperature=0.1,
     )
-    texto = getattr(resp, "text", None)
-    return LecturaModelo.model_validate_json(texto) if texto else None
+
+    ultimo: Exception | None = None
+    for nombre in ([modelo] if modelo else modelos_configurados()):
+        for intento in range(REINTENTOS_POR_MODELO + 1):
+            try:
+                resp = client.models.generate_content(model=nombre, contents=contenido, config=config)
+            except Exception as e:  # noqa: BLE001 - decidimos por el código HTTP
+                ultimo, codigo = e, _codigo(e)
+                if codigo in CODIGOS_NO_EXISTE:
+                    log.warning("Gemini %s no disponible (404): pruebo el siguiente", nombre)
+                    break
+                if codigo in CODIGOS_SATURADO:
+                    if intento < REINTENTOS_POR_MODELO:
+                        (esperar or time.sleep)(1.5 * (intento + 1))
+                        continue
+                    log.warning("Gemini %s saturado (%s): pruebo el siguiente", nombre, codigo)
+                    break
+                raise  # clave mala, petición mal formada…: no tiene sentido insistir
+            texto = getattr(resp, "text", None)
+            return LecturaModelo.model_validate_json(texto) if texto else None
+    raise RuntimeError(f"ningún modelo de Gemini ha respondido ({type(ultimo).__name__}: {ultimo})")
