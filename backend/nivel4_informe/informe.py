@@ -19,6 +19,7 @@ from __future__ import annotations
 from html import escape
 
 from backend.contratos import (
+    CONFIANZA_MIN_DIBUJO,
     EntradaInforme,
     Estado,
     EstadoNeumatico,
@@ -53,7 +54,9 @@ GRAVEDAD = {None: -1, Estado.CORRECTO: 0, Estado.PLANIFICAR: 1, Estado.CAMBIAR: 
 
 # Umbrales de los avisos (mm y años). Criterios generales de taller, ajustables.
 DIF_DESGASTE_MM = 1.0  # diferencia entre zonas a partir de la cual el desgaste es irregular
-CONFIANZA_MIN = 0.3  # por debajo, la medida del nivel 3 no se usa para dar un veredicto
+# Por debajo, la medida del nivel 3 no se usa para dar un veredicto. Es el mismo listón que
+# el nivel 3 y la app (contratos.py); el nombre CONFIANZA_MIN se mantiene porque la app lo importa.
+CONFIANZA_MIN = CONFIANZA_MIN_DIBUJO
 ANTIGUEDAD_REVISAR = 6  # años
 ANTIGUEDAD_CAMBIAR = 10  # años
 
