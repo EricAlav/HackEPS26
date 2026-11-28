@@ -5,7 +5,13 @@ Protocolo (moneda de 1 €, ver moneda.py):
     En cada una, una moneda de 1 € de canto en la ranura de esa zona.
   - O bien 1 foto con 3 monedas (una por ranura): se leen de izquierda a
     derecha como interior, centro, exterior (foto hecha con el lado interior
-    del neumático a la izquierda).
+    del neumático a la izquierda). EXPERIMENTAL: sin probar con fotos reales.
+
+Formato de errores (la app depende de él): los errores de una foto concreta
+empiezan por «foto N (zona): …», con N = 1, 2, 3.
+
+comprobar_foto_banda(imagen) → lista de problemas de UNA foto, al momento
+(vacía = foto buena), para avisar sin esperar a tener las tres.
 """
 
 from __future__ import annotations
@@ -27,6 +33,43 @@ def _decodificar(imagen: bytes) -> np.ndarray | None:
 
 def _mejor(medidas: list[MedidaMoneda]) -> MedidaMoneda | None:
     return max(medidas, key=lambda m: (m.confianza, m.radio_px)) if medidas else None
+
+
+RADIO_MIN_PX = 40  # por debajo, 1 px de error son > 0,3 mm
+NITIDEZ_MIN = 60.0  # varianza del laplaciano en el borde de la moneda
+
+
+def comprobar_foto_banda(imagen: bytes) -> list[str]:
+    """Comprobación rápida de UNA foto de la banda. Lista vacía = foto buena.
+
+    Los textos van dirigidos al recepcionista (qué hacer para repetirla bien).
+    No lanza excepciones.
+    """
+    try:
+        img = _decodificar(imagen)
+        if img is None:
+            return ["no se puede leer la imagen: vuelve a hacer la foto"]
+        todas = medir_imagen(img)
+        if not todas:
+            return ["no se ve la moneda: ponla de canto en la ranura y que salga entera en la foto"]
+        m = _mejor([x for x in todas if x.valida]) or _mejor(todas)
+        if not m.valida:
+            return ["la moneda se ve entera: métela hasta el fondo de la ranura y haz la foto a la altura de la banda"]
+        problemas = []
+        alto, ancho = img.shape[:2]
+        cx, cy, r = *m.centro_px, m.radio_px
+        if r < RADIO_MIN_PX * max(alto, ancho) / 1000:
+            problemas.append("la moneda sale muy pequeña: acerca el móvil (a un palmo)")
+        if cx - r < 0 or cx + r > ancho or cy - r < 0:
+            problemas.append("la moneda se sale de la foto: centra la moneda")
+        x0, y0 = max(0, int(cx - r)), max(0, int(cy - r))
+        recorte = cv2.cvtColor(img[y0:int(cy + r), x0:int(cx + r)], cv2.COLOR_BGR2GRAY)
+        if recorte.size and cv2.Laplacian(recorte, cv2.CV_64F).var() < NITIDEZ_MIN:
+            problemas.append("la foto está movida o desenfocada: sujeta el móvil quieto y toca la moneda para enfocar")
+        problemas += [a for a in m.avisos if "inclinado" in a]
+        return problemas
+    except Exception as e:  # nunca romper la app
+        return [f"error interno al comprobar la foto: {type(e).__name__}"]
 
 
 def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONEDA_1EUR) -> MedidaDibujo:

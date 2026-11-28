@@ -173,7 +173,7 @@ def mascara_clara(img_bgr: np.ndarray) -> np.ndarray:
     return cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)
 
 
-def segmentar_monedas(img_bgr: np.ndarray, area_min_frac: float = 0.002) -> list[np.ndarray]:
+def segmentar_monedas(img_bgr: np.ndarray, area_min_frac: float = 0.0008) -> list[np.ndarray]:
     """Contornos de las monedas visibles, ordenados de izquierda a derecha.
 
     Primero por color (aro dorado); si no aparece ninguna, por brillo.

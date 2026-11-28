@@ -146,6 +146,30 @@ def test_mas_de_tres_fotos_avisa():
     assert any("4 fotos" in n for n in medir_dibujo([f, f, f, f]).notas)
 
 
+def test_comprobar_foto_banda():
+    from backend.nivel3_dibujo import comprobar_foto_banda
+
+    assert comprobar_foto_banda(a_bytes(foto(4.0))) == []
+    assert "no se ve la moneda" in comprobar_foto_banda(a_bytes(np.full((480, 640, 3), FONDO, np.uint8)))[0]
+    assert "entera" in comprobar_foto_banda(a_bytes(moneda_entera()))[0]
+    borrosa = cv2.GaussianBlur(foto(4.0, ), (0, 0), 6)
+    assert any("movida" in p for p in comprobar_foto_banda(a_bytes(borrosa)))
+    pequena = np.full((2000, 2600, 3), FONDO, np.uint8)
+    dibujar_moneda(pequena, 4.0, cx=1300, cy=1000, radio_px=50)
+    assert any("pequeña" in p for p in comprobar_foto_banda(a_bytes(con_ruido(pequena))))
+    assert comprobar_foto_banda(b"")[0].startswith("no se puede leer")
+
+
+def test_errores_por_foto_llevan_formato_foto_n_zona():
+    """La app (APP) depende de «foto N (zona): …» para pedir repetir esa foto."""
+    import re
+
+    vacia = a_bytes(np.full((480, 640, 3), FONDO, np.uint8))
+    r = medir_dibujo([b"", vacia, a_bytes(moneda_entera())])
+    assert len(r.errores) == 3
+    assert all(re.match(r"foto [123] \((interior|centro|exterior)\): ", e) for e in r.errores)
+
+
 def test_entradas_malas_no_lanzan():
     assert medir_dibujo([]).errores
     assert medir_dibujo([b"no es una imagen"]).errores
