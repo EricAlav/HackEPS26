@@ -29,10 +29,10 @@ const RANURA = { banda_interior: "interior", banda_centro: "central", banda_exte
 // Todos los textos de las fotos en un solo sitio (VISION pasará el definitivo del nivel 3).
 const TEXTO_FOTO = {
   flanco: {
-    titulo: "Letras del neumático",
+    titulo: "Letras del neumático (sin moneda)",
     corto: "flanco",
     pasos: [
-      "Agáchate a la altura de la rueda.",
+      "Esta foto va <b>sin moneda</b>. Agáchate a la altura de la rueda.",
       "Encaja las letras grandes (p. ej. <b>205/55 R16 91V</b>) en el recuadro.",
       "¿No se leen? Enciende la linterna 🔦 e ilumina de lado.",
     ],
@@ -413,15 +413,15 @@ function vistaInicio() {
     <p class="paso">Revisión de entrada</p>
     <h1>¿Qué vas a revisar?</h1>
     <button class="opcion" id="modo-neumatico">
-      <span class="icono">🛞</span><span><b>Un neumático</b><br><small>4 fotos · menos de 1 minuto</small></span>
+      <span class="icono">🛞</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
     </button>
     <button class="opcion" id="modo-vehiculo">
-      <span class="icono">🚗</span><span><b>El vehículo completo</b><br><small>4 ruedas + vídeo · unos 2-3 minutos</small></span>
+      <span class="icono">🚗</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
     </button>
     <label class="campo">Matrícula <small>(opcional)</small>
       <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="${h(estado.matricula)}">
     </label>
-    <p class="nota">Ten a mano una moneda de 1 €.</p>
+    <p class="nota">Ten a mano una moneda de 1 € (solo para las fotos de la banda).</p>
     ${hayPrevia ? `<div class="aviso">Hay una revisión a medias${estado.matricula ? ` de <b>${h(estado.matricula)}</b>` : ""}.
       <button class="boton secundario" id="continuar" style="margin-top:8px;width:100%">Continuarla</button></div>` : ""}`;
 }
