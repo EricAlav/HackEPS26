@@ -1,13 +1,10 @@
-"""Nivel 4 · Informe para el cliente. Responsable: LIDER (tarea LIDER-4).
+"""Nivel 4 · Informe para el cliente. Responsable: LIDER.
 
-Firma acordada en backend/contratos.py. Stub hasta LIDER-4.
+Uso:
+    from backend.nivel4_informe import generar_informe
+    informe = generar_informe(EntradaInforme(...))   # → InformeCliente (contratos.py)
 """
 
-from backend.contratos import EntradaInforme, EstadoNeumatico, InformeCliente
+from backend.nivel4_informe.informe import generar_informe
 
-
-def generar_informe(entrada: EntradaInforme) -> InformeCliente:
-    return InformeCliente(
-        neumaticos=[EstadoNeumatico(posicion=n.posicion) for n in entrada.neumaticos],
-        resumen="nivel 4 no implementado todavía",
-    )
+__all__ = ["generar_informe"]

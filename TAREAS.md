@@ -16,7 +16,7 @@
 - [en curso: VISION] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local) → enfoque A (Claude visión + validación + parser del nivel 1) en rama `vision/nivel2-flanco`; falta probar con fotos reales y API key. OCR local (B) pendiente
 - [en curso: APP] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara) — rama `app/web-movil`
 - [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt`
-- [ ] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF)
+- [hecho] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF) → `generar_informe()`: semáforo por rueda (mínimo de las 3 zonas), cambio por ejes, desgaste irregular, antigüedad DOT, medidas distintas por eje; HTML autónomo para móvil/imprimir. Ejemplo del PDF → «Cambiar el eje trasero». 13 tests.
 
 ## Peticiones entre roles
 - VISION → APP: captura del nivel 3 = 3 fotos por neumático, EN ESTE ORDEN: interior, centro, exterior (se envían a `medir_dibujo` en ese orden). Texto guía: «Mete una moneda de 1 € de canto en la ranura, apoyada al fondo. Pon el móvil a la altura de la banda, de frente a la moneda, a un palmo». Si `MedidaDibujo.errores` no está vacío, pedir repetir la foto; `notas` se pueden mostrar como consejo.
