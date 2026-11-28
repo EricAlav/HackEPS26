@@ -157,15 +157,55 @@ def _generar(entrada: EntradaInforme) -> InformeCliente:
                 if pos in estados:
                     estados[pos].avisos.append(f"Medidas distintas en el eje {eje} ({m_izq} / {m_der})")
 
-    recomendaciones = _recomendaciones(estados)
-    resumen = _resumen(estados, recomendaciones)
+    if len(estados) == 1:
+        # Un solo neumático (modo «Un neumático» de la app, rueda suelta en el stand):
+        # no tiene sentido hablar de ejes ni de posición en el coche.
+        unico = next(iter(estados.values()))
+        recomendaciones = _recomendaciones_suelto(unico)
+        resumen = _resumen_suelto(unico, recomendaciones)
+    else:
+        recomendaciones = _recomendaciones(estados)
+        resumen = _resumen(estados, recomendaciones)
     neumaticos = [estados[p] for p in ORDEN if p in estados]
     return InformeCliente(
         neumaticos=neumaticos,
         recomendaciones=recomendaciones,
         resumen=resumen,
-        html=_html(entrada, neumaticos, recomendaciones, resumen),
+        html=_html(entrada, neumaticos, recomendaciones, resumen, suelto=len(estados) == 1),
     )
+
+
+def _recomendaciones_suelto(e: EstadoNeumatico) -> list[str]:
+    """Recomendaciones para UN neumático, sin ejes ni posiciones."""
+    detalle = mm(e.minimo_mm)
+    recs: list[str] = []
+    if e.estado == Estado.ILEGAL:
+        recs.append(f"URGENTE: cambiar este neumático ({detalle}): está por debajo del mínimo legal")
+    elif e.estado == Estado.CAMBIAR:
+        recs.append(f"Cambiar este neumático ({detalle})")
+    elif e.estado == Estado.PLANIFICAR:
+        recs.append(f"Planificar el cambio de este neumático en los próximos meses ({detalle})")
+    elif e.estado == Estado.CORRECTO:
+        recs.append(f"Neumático en buen estado ({detalle}): no hace falta cambiarlo")
+    else:
+        recs.append("Falta la medida del dibujo: repetir las fotos de la banda")
+    if e.estado in (Estado.ILEGAL, Estado.CAMBIAR):
+        recs.append("En el coche, los neumáticos se cambian por parejas: revisar también el del otro lado del eje")
+    if any("alineación" in a for a in e.avisos):
+        recs.append("Revisar la alineación (hay desgaste irregular)")
+    if any("presión" in a for a in e.avisos):
+        recs.append("Revisar la presión")
+    return recs
+
+
+def _resumen_suelto(e: EstadoNeumatico, recs: list[str]) -> str:
+    if e.estado in (Estado.ILEGAL, Estado.CAMBIAR):
+        return recs[0]
+    if e.estado == Estado.PLANIFICAR:
+        return "Neumático utilizable; conviene planificar el cambio pronto"
+    if e.estado == Estado.CORRECTO:
+        return "Neumático en buen estado"
+    return "Informe incompleto: falta la medida del dibujo"
 
 
 def _recomendaciones(estados: dict[Posicion, EstadoNeumatico]) -> list[str]:
@@ -219,9 +259,10 @@ def _resumen(estados: dict[Posicion, EstadoNeumatico], recs: list[str]) -> str:
     return "Informe incompleto: faltan medidas"
 
 
-def _html(entrada: EntradaInforme, neumaticos: list[EstadoNeumatico], recs: list[str], resumen: str) -> str:
+def _html(entrada: EntradaInforme, neumaticos: list[EstadoNeumatico], recs: list[str], resumen: str,
+          suelto: bool = False) -> str:
     """Página autónoma (sin scripts ni recursos externos): se ve en el móvil y se imprime a PDF."""
-    titulo = "Informe de neumáticos"
+    titulo = "Informe del neumático" if suelto else "Informe de neumáticos"
     vehiculo = " · ".join(escape(x) for x in (entrada.vehiculo, entrada.matricula) if x)
     filas = []
     for e in neumaticos:
@@ -229,7 +270,7 @@ def _html(entrada: EntradaInforme, neumaticos: list[EstadoNeumatico], recs: list
         texto = TEXTO_ESTADO.get(e.estado, "Sin medida")
         avisos = "".join(f"<li>{escape(a)}</li>" for a in e.avisos)
         filas.append(
-            f'<tr><td>{escape(NOMBRES[e.posicion])}</td><td class="mm">{mm(e.minimo_mm)}</td>'
+            f'<tr><td>{escape("Neumático" if suelto else NOMBRES[e.posicion])}</td><td class="mm">{mm(e.minimo_mm)}</td>'
             f'<td><span class="sem" style="background:{color}">{texto}</span></td></tr>'
             + (f'<tr class="av"><td colspan="3"><ul>{avisos}</ul></td></tr>' if avisos else "")
         )
