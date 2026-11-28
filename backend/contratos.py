@@ -13,7 +13,8 @@ Reglas comunes:
 Firmas acordadas (cada una en su paquete de backend/):
     nivel1_codigo.parsear_codigo(texto: str, dot: str | None = None, hoy: date | None = None) -> CodigoNeumatico
     nivel2_flanco.leer_flanco(imagen: bytes) -> LecturaFlanco
-    nivel3_dibujo.medir_dibujo(imagenes: list[bytes], referencia: Referencia) -> MedidaDibujo
+    nivel3_dibujo.medir_dibujo(imagenes: list[bytes], referencia: Referencia,
+                               pistas: list[PistaMoneda | None] | None = None) -> MedidaDibujo
     nivel4_informe.generar_informe(entrada: EntradaInforme) -> InformeCliente
     nivel5_360.analizar_video(ruta: Path) -> FichaEntrada
 """
@@ -137,6 +138,25 @@ class LecturaFlanco(BaseModel):
 # --------------------------------------------------------------------------- #
 # Nivel 3 · ¿Cuánto dibujo queda? (1-3 fotos → mm en 3 zonas)
 # --------------------------------------------------------------------------- #
+
+
+class PistaMoneda(BaseModel):
+    """Dónde está (aproximadamente) la moneda en UNA foto de la banda.
+
+    La da la app: el círculo de la plantilla de la cámara, o el punto donde el
+    usuario toca la moneda. Es una ZONA DE BÚSQUEDA, no una medida: el nivel 3
+    busca la moneda solo cerca de aquí y sigue comprobando que lo sea.
+
+    Coordenadas en proporción de la imagen final (la que se envía), origen arriba
+    a la izquierda:
+      x: centro, en proporción del ANCHO (0 = borde izquierdo, 1 = derecho)
+      y: centro, en proporción del ALTO (0 = arriba, 1 = abajo)
+      r: radio aproximado de la moneda, en proporción del ANCHO
+    """
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    r: float = Field(gt=0, le=0.5)
 
 
 class MedidaDibujo(BaseModel):
