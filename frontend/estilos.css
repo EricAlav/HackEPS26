@@ -133,7 +133,6 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 }
 .opcion:active, .opcion:focus-visible { border-color: var(--amarillo); outline: none; box-shadow: 0 0 0 3px rgba(246, 208, 0, .35); }
 .opcion:disabled { opacity: .5; }
-.opcion .icono { font-size: 2.2rem; line-height: 1; }
 .opcion b { font-family: var(--fuente-titulos); font-size: 1.2rem; }
 .opcion small, .campo small { color: var(--gris); }
 
@@ -180,6 +179,17 @@ details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 .tarjeta.cargando { text-align: center; }
 .rueda-gira { font-size: 3rem; display: inline-block; animation: girar 1.2s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
+
+/* Iconos de línea (sin emojis) e indicador de carga */
+.ico { width: 1.15em; height: 1.15em; flex: 0 0 auto; vertical-align: -0.2em; }
+.ico.grande { width: 40px; height: 40px; vertical-align: middle; }
+.opcion .icono { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 12px; background: var(--negro); color: var(--amarillo); font-size: inherit; }
+.aviso-flotante .ico { margin-right: 6px; }
+.spinner {
+  width: 44px; height: 44px; margin: 6px auto 10px; border-radius: 50%;
+  border: 5px solid var(--borde); border-top-color: var(--amarillo);
+  animation: girar .9s linear infinite;
+}
 
 .esquema .rueda.sem-ok { fill: var(--verde); }
 .esquema .rueda.sem-ambar { fill: var(--ambar); }
