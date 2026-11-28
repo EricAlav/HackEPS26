@@ -1,12 +1,10 @@
-"""Nivel 1 · Descifra el código. Responsable: LIDER (tarea LIDER-2).
+"""Nivel 1 · Descifra el código. Responsable: LIDER.
 
-Firma acordada en backend/contratos.py. Stub hasta LIDER-2.
+Uso:
+    from backend.nivel1_codigo import parsear_codigo
+    parsear_codigo("205/55 R16 91V", dot="3423")
 """
 
-from datetime import date
+from backend.nivel1_codigo.parser import parsear_codigo, parsear_dot
 
-from backend.contratos import CodigoNeumatico
-
-
-def parsear_codigo(texto: str, dot: str | None = None, hoy: date | None = None) -> CodigoNeumatico:
-    return CodigoNeumatico(texto_original=texto, errores=["nivel 1 no implementado todavía"])
+__all__ = ["parsear_codigo", "parsear_dot"]
