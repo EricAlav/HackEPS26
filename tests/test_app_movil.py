@@ -255,6 +255,37 @@ def test_pista_invalida(cliente, valor):
     assert r.status_code == 422
 
 
+def test_medida_poco_fiable_no_se_da_por_buena(cliente, monkeypatch):
+    # Caso real (foto del stand con fondo amarillo): el nivel 3 "mide" 2,3 mm con confianza 0,29.
+    monkeypatch.setattr(
+        app_movil, "medir_dibujo",
+        lambda imgs, ref, pistas=None: MedidaDibujo(
+            centro_mm=2.3, minimo_mm=2.3, estado=Estado.CAMBIAR, confianza=0.29, metodo="moneda_1eur"
+        ),
+    )
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "DI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]
+    assert a["dibujo_fiable"] is False
+    assert set(a["repetir"]) == set(BANDAS) and "poco fiable" in a["repetir"]["banda_centro"]
+
+
+def test_medida_fiable_se_da_por_buena(cliente, monkeypatch):
+    monkeypatch.setattr(
+        app_movil, "medir_dibujo",
+        lambda imgs, ref, pistas=None: MedidaDibujo(
+            interior_mm=4.6, centro_mm=4.3, exterior_mm=4.4, minimo_mm=4.3,
+            estado=Estado.CORRECTO, confianza=0.66, metodo="moneda_1eur",
+        ),
+    )
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "DI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DI"]
+    assert a["dibujo_fiable"] is True and a["repetir"] == {}
+
+
 def test_un_nivel_que_lanza_no_rompe_la_app(cliente, monkeypatch):
     def explota(*_):
         raise RuntimeError("bug")

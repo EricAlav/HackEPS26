@@ -351,7 +351,7 @@ function esquemaCoche(posActiva) {
   // Vista cenital, morro hacia arriba. Rueda en curso en azul; analizadas, con el color del semáforo.
   const sitio = { DI: [12, 30], DD: [108, 30], TI: [12, 150], TD: [108, 150] };
   const ruedas = ORDEN.map((p) => {
-    const est = analisisDe(p)?.dibujo?.estado;
+    const est = analisisDe(p)?.dibujo_fiable === false ? null : analisisDe(p)?.dibujo?.estado;
     const cls = p === posActiva ? "activa" : est ? `sem-${COLOR_ESTADO[est]}` : FOTOS.every((f) => capturas[`${p}-${f}`]) ? "hecha" : "";
     const [x, y] = sitio[p];
     return `<rect class="rueda ${cls}" x="${x}" y="${y}" width="20" height="40" rx="5"><title>${NOMBRE_POS[p]}</title></rect>`;
@@ -380,13 +380,15 @@ function esquemaBanda(foto) {
 // Resultado de una rueda en cuanto está (se usa en las fotos, el resultado y el informe).
 function tarjetaRueda(pos, { compacta = false } = {}) {
   const a = analisisDe(pos) || {};
-  const d = a.dibujo;
+  // Medida poco fiable (confianza baja): NUNCA se enseñan esos mm ni su semáforo.
+  const poco_fiable = a.dibujo && a.dibujo_fiable === false;
+  const d = poco_fiable ? null : a.dibujo;
   const cod = a.flanco?.codigo;
   const analizando = a.dibujo_estado === "analizando" || a.flanco_estado === "analizando";
-  if (!d && !cod && !analizando) return "";
+  if (!d && !cod && !analizando && !poco_fiable) return "";
   const estado_ = d?.estado;
   const sem = estado_ ? `<span class="estado ${COLOR_ESTADO[estado_]}">${TEXTO_ESTADO[estado_]}</span>`
-    : `<span class="estado">${analizando ? "Analizando…" : "Sin medida"}</span>`;
+    : `<span class="estado ${poco_fiable ? "error" : ""}">${analizando ? "Analizando…" : poco_fiable ? "Medida poco fiable" : "Sin medida"}</span>`;
   if (compacta) {
     return `<div class="mini-resultado"><b>${h(nombrePos(pos))}</b> ${sem}
       ${d?.minimo_mm != null ? `<span class="mm-grande">${mm(d.minimo_mm)}</span>` : ""}</div>`;

@@ -47,6 +47,7 @@ from backend.contratos import (
 from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
 from backend.nivel4_informe import generar_informe
+from backend.nivel4_informe.informe import CONFIANZA_MIN  # umbral de LIDER: no se duplica aquí
 
 from backend.nivel3_dibujo import comprobar_foto_banda
 
@@ -88,6 +89,9 @@ class AnalisisNeumatico(BaseModel):
     flanco: LecturaFlanco | None = None
     dibujo_estado: EstadoAnalisis = "sin fotos"
     dibujo: MedidaDibujo | None = None
+    # False si el nivel 3 ha medido con confianza muy baja: la app NO enseña esos mm
+    # (mismo criterio que el nivel 4, para que app e informe no se contradigan).
+    dibujo_fiable: bool = True
     # Fotos que conviene repetir → motivo legible (para el recepcionista).
     repetir: dict[TipoFoto, str] = Field(default_factory=dict)
 
@@ -252,7 +256,18 @@ def motivos_repetir_dibujo(medida: MedidaDibujo) -> dict[TipoFoto, str]:
     sin_medidas = all(v is None for v in (medida.interior_mm, medida.centro_mm, medida.exterior_mm))
     if generales and sin_medidas and not res:
         res = {b: generales[0] for b in BANDAS}
+    if not res and not sin_medidas and not medida_fiable(medida):
+        # Ha "medido" algo, pero sin fiabilidad (p. ej. otra cosa tomada por la moneda): repetir.
+        res = {b: MOTIVO_POCO_FIABLE for b in BANDAS}
     return res
+
+
+MOTIVO_POCO_FIABLE = "medida poco fiable: repite la foto con la moneda bien encajada en el círculo"
+
+
+def medida_fiable(medida: MedidaDibujo | None) -> bool:
+    """Mismo criterio que el nivel 4 (LIDER): solo cuenta si el medidor informa de método."""
+    return not (medida and medida.metodo and medida.confianza < CONFIANZA_MIN)
 
 
 def _clave(pos: Posicion, tipo: TipoFoto) -> str:
@@ -302,6 +317,7 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
             return
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.dibujo, a.dibujo_estado = medida, "listo"
+        a.dibujo_fiable = medida_fiable(medida)
         motivos = motivos_repetir_dibujo(medida)
         medidas = dict(zip(BANDAS, (medida.interior_mm, medida.centro_mm, medida.exterior_mm)))
         for b in BANDAS:
