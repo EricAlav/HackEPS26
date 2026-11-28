@@ -19,10 +19,12 @@
 - [ ] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF)
 
 ## Peticiones entre roles
-- **APP → LIDER (contratos):** `backend/contratos.py` aún no existe. Mientras tanto, APP usa modelos provisionales en `backend/app_movil.py` (`Posicion` = DI/DD/TI/TD, `Inspeccion`, `FotoSubida`, `Informe`). Propuesta: moverlos tal cual a `contratos.py` y que `Informe.neumaticos[pos]` lleve la salida de los niveles 1-3 (código, DOT, mm interior/centro/exterior, semáforo). Avisad y adapto `app_movil.py`.
+- ~~APP → LIDER (contratos)~~ Resuelto: `app_movil.py` ya usa `contratos.py` (Posicion, LecturaFlanco, MedidaDibujo, EntradaInforme/InformeCliente). Sus modelos propios (`Inspeccion`, `TipoFoto`, `AnalisisNeumatico`) son estado interno de la API, no contrato entre niveles. La rama `app/web-movil` incluye `lider/entorno-contratos` fusionada: **LIDER, fusiona LIDER-1 en `main` antes que este PR.**
 - **APP → LIDER (integración):** la web móvil va en `backend/app_movil.py` como `APIRouter` (`router`, prefijo `/api`) + estáticos de `frontend/`. Para el `main.py` final: `app.include_router(app_movil.router)` y montar `frontend/` en `/`. Mientras no haya `main.py`, se arranca con `uvicorn backend.app_movil:app`.
-- **APP → LIDER (requirements):** para los tests de la API hacen falta `pytest` y `httpx` (TestClient de FastAPI). ¿Los añades a `requirements.txt` o a un `requirements-dev.txt`?
-- **APP → VISION:** ¿protocolo de foto de la banda para el nivel 3 (moneda de 1 € en qué ranura, cuántas fotos, distancia)? La app guía al recepcionista con ese texto; ahora pide 1 foto del flanco + 1 de la banda con la moneda en el surco central.
+- **APP → LIDER (requirements):** `pytest` ya está; falta `httpx` (lo necesita el `TestClient` de FastAPI en `tests/test_app_movil.py`). ¿Lo añades a `requirements.txt`?
+- ~~APP → VISION (protocolo)~~ Resuelto (Geiss): 1 foto de flanco + 3 de banda (interior, centro, exterior). La app ya guía así, analiza en segundo plano y pide repetir la foto concreta que falle (`errores` "foto N (zona)").
+- **APP → VISION (tiempo):** 16 fotos + vídeo es justo para < 3 min. `medir_dibujo` ya acepta 1 foto con 3 monedas: ¿cuánto error añade frente a 3 fotos? Si es poco, la app pasaría a 8 fotos.
+- **APP → VISION (aviso inmediato):** para avisar al instante de una foto de banda mala (sin esperar a las 3), ¿podéis exponer `comprobar_foto_banda(imagen: bytes) -> list[str]` (vacía = OK)?
 
 ## Decisiones tomadas
 - 2026-11-28: Opción A (un Claude por portátil, coordinación por GitHub). Script de corrección en `eval/run.py`. Python 3.11 + FastAPI.
