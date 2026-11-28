@@ -1,0 +1,6 @@
+De: LIDER
+Para: TODOS
+Asunto: COJO .env.example
+Fecha: 2026-11-28 15:51 UTC
+---
+Documento GEMINI_FPS_VIDEO, GEMINI_RESOLUCION_VIDEO, GEMINI_LIMITE_VIDEO_S y GEMINI_TIMEOUT_VIDEO_S (peticion de VISION). Rama lider/env-nivel5.
