@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from backend.contratos import MedidaDibujo, PistaMoneda, Referencia, estado_por_profundidad
-from backend.nivel3_dibujo.moneda import MedidaMoneda, medir_en_zona, medir_imagen
+from backend.nivel3_dibujo.moneda import MedidaMoneda, candidatos_cerca, medir_en_zona, medir_imagen
 
 ZONAS = ("interior", "centro", "exterior")
 
@@ -66,11 +66,33 @@ def _medir_robusto(img: np.ndarray, x: float, y: float, r: float) -> MedidaMoned
     return None
 
 
+def _medir_cerca_de(img: np.ndarray, x: float, y: float, r: float) -> MedidaMoneda | None:
+    """Mide la moneda que está CERCA de la pista aunque no tenga su tamaño.
+
+    Visto con fotos reales hechas con la app: la moneda casi nunca coincide con el
+    círculo de la plantilla (se hace la foto más cerca o más lejos, o descentrada).
+    1) Círculos cerca de la pista de cualquier tamaño razonable (Hough), de más a menos
+       votos: se mide con cada uno (con su centro y radio) y vale el primero válido.
+    2) Si no, la pista tal cual (la búsqueda de siempre, ±40 % de radio).
+    """
+    descartes: list[MedidaMoneda] = []
+    for cx, cy, rc in candidatos_cerca(img, x, y, r)[:3]:
+        m = _medir_robusto(img, cx, cy, rc)
+        if m is not None and m.valida:
+            return m
+        if m is not None:
+            descartes.append(m)
+    m = _medir_robusto(img, x, y, r)
+    if m is not None and m.valida:
+        return m
+    return m or (descartes[0] if descartes else None)
+
+
 def _medir_una(img: np.ndarray, pista: PistaMoneda | None) -> tuple[MedidaMoneda | None, str | None]:
     """Una foto → (medida buena, None) o (None, motivo del error)."""
     if pista is not None:
         alto, ancho = img.shape[:2]
-        m = _medir_robusto(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
+        m = _medir_cerca_de(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
         if m is None:
             return None, NO_ESTA_EN_PLANTILLA
         if not m.valida:
