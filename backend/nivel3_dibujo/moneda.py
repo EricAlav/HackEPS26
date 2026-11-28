@@ -398,3 +398,28 @@ def medir_foto(ruta: str) -> MedidaMoneda | None:
         return None
     return max(medidas, key=lambda m: (m.confianza, m.radio_px))
 
+
+
+def candidatos_cerca(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float,
+                     margen: float = 2.4, rmin: float = 0.35, rmax: float = 1.5, maximo: int = 6):
+    """Círculos (cx, cy, r) en píxeles cerca de la pista, de CUALQUIER tamaño razonable.
+
+    Para cuando la moneda no coincide con el círculo de la plantilla (foto hecha más
+    cerca o más lejos, o descentrada). Busca en un cuadrado de ±margen·r0 alrededor del
+    centro con radios entre rmin·r0 y rmax·r0; ordenados de más votos a menos.
+    """
+    alto, ancho = img_bgr.shape[:2]
+    x0, y0 = int(max(0, cx0 - margen * r0)), int(max(0, cy0 - margen * r0))
+    x1, y1 = int(min(ancho, cx0 + margen * r0)), int(min(alto, cy0 + margen * r0))
+    if x1 - x0 < 20 or y1 - y0 < 20:
+        return []
+    s = min(1.0, 480.0 / max(x1 - x0, y1 - y0))
+    gris = cv2.cvtColor(img_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    if s < 1:
+        gris = cv2.resize(gris, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    gris = cv2.medianBlur(gris, 5)
+    c = cv2.HoughCircles(gris, cv2.HOUGH_GRADIENT, dp=1.2, minDist=max(8, rmin * r0 * s),
+                         param1=90, param2=24, minRadius=int(rmin * r0 * s), maxRadius=int(rmax * r0 * s))
+    if c is None:
+        return []
+    return [(x / s + x0, y / s + y0, r / s) for x, y, r in c[0][:maximo]]
