@@ -42,6 +42,7 @@ def niveles(monkeypatch):
 
     monkeypatch.setattr(app_movil, "leer_flanco", leer_flanco)
     monkeypatch.setattr(app_movil, "medir_dibujo", medir_dibujo)
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda imagen: [])  # foto buena
     return llamadas
 
 
@@ -138,6 +139,36 @@ def test_pide_repetir_flanco_ilegible_pero_no_si_falla_la_api(cliente, monkeypat
     )
     subir(cliente, id_, "DD", "flanco")
     assert cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["DD"]["repetir"] == {}
+
+
+def test_comprobacion_rapida_de_banda_avisa_en_la_respuesta(cliente, monkeypatch):
+    monkeypatch.setattr(
+        app_movil, "comprobar_foto_banda",
+        lambda img: ["la moneda sale muy pequeña: acerca el móvil (a un palmo)"],
+    )
+    id_ = crear(cliente)
+    insp = subir(cliente, id_, "DI", "banda_interior").json()
+    assert "acerca el móvil" in insp["analisis"]["DI"]["repetir"]["banda_interior"]
+
+    # Errores internos de la comprobación no son culpa de la foto.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["error interno al comprobar la foto: X"])
+    insp = subir(cliente, id_, "DI", "banda_centro").json()
+    assert "banda_centro" not in insp["analisis"]["DI"]["repetir"]
+
+    # El flanco no pasa por la comprobación de banda.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["no se ve la moneda"])
+    insp = subir(cliente, id_, "DI", "flanco").json()
+    assert "flanco" not in insp["analisis"]["DI"]["repetir"]
+
+
+def test_medida_buena_borra_aviso_de_la_comprobacion(cliente, monkeypatch):
+    # La comprobación rápida duda de la foto exterior, pero el nivel 3 la mide bien → sin aviso.
+    monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda img: ["la foto está movida"])
+    id_ = crear(cliente)
+    for tipo in BANDAS:
+        subir(cliente, id_, "TI", tipo)
+    a = cliente.get(f"/api/inspecciones/{id_}").json()["analisis"]["TI"]
+    assert a["dibujo_estado"] == "listo" and a["repetir"] == {}
 
 
 def test_un_nivel_que_lanza_no_rompe_la_app(cliente, monkeypatch):

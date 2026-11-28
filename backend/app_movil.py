@@ -46,6 +46,13 @@ from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
 from backend.nivel4_informe import generar_informe
 
+try:  # VISION (rama vision/nivel3-dibujo); hasta que esté en main, no se comprueba nada
+    from backend.nivel3_dibujo import comprobar_foto_banda
+except ImportError:  # pragma: no cover
+
+    def comprobar_foto_banda(imagen: bytes) -> list[str]:
+        return []
+
 log = logging.getLogger("app_movil")
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -284,10 +291,24 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
             return
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.dibujo, a.dibujo_estado = medida, "listo"
+        motivos = motivos_repetir_dibujo(medida)
+        medidas = dict(zip(BANDAS, (medida.interior_mm, medida.centro_mm, medida.exterior_mm)))
         for b in BANDAS:
-            a.repetir.pop(b, None)
-        a.repetir.update(motivos_repetir_dibujo(medida))
+            if b in motivos:
+                a.repetir[b] = motivos[b]
+            elif medidas[b] is not None:
+                a.repetir.pop(b, None)  # se ha medido bien: olvida el aviso de la comprobación rápida
         guardar(insp)
+
+
+def comprobar_banda(imagen: bytes) -> str | None:
+    """Comprobación rápida de UNA foto de banda (VISION). Devuelve el motivo para repetirla o None."""
+    try:
+        problemas = [p for p in comprobar_foto_banda(imagen) if not _es_error_de_sistema(p)]
+    except Exception:
+        log.exception("comprobar_foto_banda ha fallado")
+        return None
+    return "; ".join(problemas) or None
 
 
 # --------------------------------------------------------------------------
@@ -327,6 +348,8 @@ def subir_foto(
         raise HTTPException(415, "Se esperaba una imagen")
     nombre = f"{pos.value}_{tipo.value}{_extension(foto, '.jpg')}"
     _guardar_subida(foto, _dir_inspeccion(id_) / nombre, MAX_FOTO)
+    # Banda: comprobación rápida y local ANTES de responder, para avisar al momento.
+    aviso = comprobar_banda((_dir_inspeccion(id_) / nombre).read_bytes()) if tipo in BANDAS else None
 
     with _candado(id_):
         insp = cargar(id_)
@@ -338,6 +361,8 @@ def subir_foto(
         insp.versiones[clave] = insp.versiones.get(clave, 0) + 1
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.repetir.pop(tipo, None)
+        if aviso:
+            a.repetir[tipo] = aviso
         if tipo == TipoFoto.flanco:
             a.flanco_estado = "analizando"
             tareas.add_task(analizar_flanco, id_, pos)

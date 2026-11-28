@@ -109,3 +109,5 @@ details summary { cursor: pointer; color: var(--azul); margin-top: 8px; }
 details .miniaturas { margin-top: 8px; flex-wrap: wrap; }
 details .miniaturas a { flex: 0 0 calc(50% - 4px); }
 .informe-html { width: 100%; min-height: 360px; border: 0; background: #fff; border-radius: var(--radio); }
+.aviso-flotante.malo { background: var(--rojo); }
+.aviso-flotante.malo button { color: #fff; text-decoration: underline; }

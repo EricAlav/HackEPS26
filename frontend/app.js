@@ -55,7 +55,7 @@ let estado = { id: null, matricula: "", inicio: null, fin: null, paso: 0 };
 const capturas = {};
 let servidor = null; // última Inspeccion recibida (incluye el análisis)
 let informeActual = null;
-let volverAResumen = false; // se está repitiendo una foto desde el resumen
+let volverA = null; // paso al que volver tras repetir una foto (resumen o donde se estaba)
 let pasoPendiente = 0; // paso donde se quedó una revisión recuperada
 
 const guardarLocal = () => localStorage.setItem(CLAVE_LOCAL, JSON.stringify(estado));
@@ -127,6 +127,9 @@ async function subirConReintentos(paso, archivo) {
       servidor = insp;
       c.estado = "ok"; c.progreso = 1; c.archivo = null;
       pintarSiAfecta();
+      // Banda: el servidor la comprueba al recibirla (VISION). Si está mal, se avisa ya.
+      const motivo = paso.tipo === "foto" && paso.foto.startsWith("banda") && motivoRepetir(paso.pos, paso.foto);
+      if (motivo && pasos[estado.paso].tipo !== "resumen") mostrarAviso(paso, `⚠ ${h(motivo)}`, true);
       return;
     } catch (e) {
       c.error = e.message;
@@ -146,20 +149,30 @@ function irA(n) {
 const siguiente = () => irA(estado.paso + 1);
 const anterior = () => irA(estado.paso - 1);
 
-// Tras hacer una foto: aviso breve con "Repetir" y al paso siguiente (o al resumen si veníamos de allí).
-let temporizadorAviso = null;
+const nombreCaptura = (p) => (p.tipo === "video" ? "Vídeo" : `${NOMBRE_POS[p.pos]} · ${TEXTO_FOTO[p.foto].corto}`);
+
+// Tras hacer una foto: al paso siguiente (o adonde estaba si estaba repitiendo) con aviso breve y "Repetir".
 function trasCaptura(p) {
-  const nombre = p.tipo === "video" ? "Vídeo" : `${NOMBRE_POS[p.pos]} · ${TEXTO_FOTO[p.foto].corto}`;
-  const indice = pasos.indexOf(p);
-  const destino = volverAResumen || p.tipo === "video" ? IDX_RESUMEN : indice + 1;
-  volverAResumen = false;
+  const destino = volverA ?? (p.tipo === "video" ? IDX_RESUMEN : pasos.indexOf(p) + 1);
+  volverA = null;
   irA(destino);
+  mostrarAviso(p, `✓ ${h(nombreCaptura(p))} guardado`, false);
+}
+
+// Aviso flotante con botón "Repetir". Los avisos de foto mala no se van solos.
+let temporizadorAviso = null;
+function mostrarAviso(p, html, malo) {
   const el = document.getElementById("aviso-flotante");
-  el.innerHTML = `<span>✓ ${h(nombre)} guardado</span><button type="button">Repetir</button>`;
+  el.innerHTML = `<span>${malo ? `<b>${h(nombreCaptura(p))}</b><br>` : ""}${html}</span><button type="button">Repetir</button>`;
+  el.classList.toggle("malo", malo);
   el.hidden = false;
-  el.querySelector("button").onclick = () => { el.hidden = true; irA(indice); };
+  el.querySelector("button").onclick = () => {
+    el.hidden = true;
+    volverA = estado.paso; // tras repetirla, vuelve a donde estaba
+    irA(pasos.indexOf(p));
+  };
   clearTimeout(temporizadorAviso);
-  temporizadorAviso = setTimeout(() => (el.hidden = true), 4000);
+  temporizadorAviso = malo ? setTimeout(() => (el.hidden = true), 15000) : setTimeout(() => (el.hidden = true), 4000);
 }
 
 // ---------------------------------------------------------------- análisis del servidor
@@ -417,7 +430,7 @@ function conectar(p) {
     const k = b.dataset.clave;
     const paso = pasos[pasoDe(k)];
     if (capturas[k]?.estado === "error" && capturas[k].archivo) return subirConReintentos(paso, capturas[k].archivo);
-    volverAResumen = true;
+    volverA = IDX_RESUMEN;
     irA(pasoDe(k));
   }));
 }
