@@ -18,6 +18,11 @@ HOY = date(2026, 11, 28)
     ("2O5/55 R16 91V", "205/55 R16 91V"),       # O leída en lugar de 0
     ("225/45ZR17 94W", "225/45 ZR17 94W"),
     ("195/65 R15", "195/65 R15"),
+    ("205/55 R16 91V XL", "205/55 R16 91V"),            # sufijos (revisión de LIDER)
+    ("195/65 R15 91H M+S", "195/65 R15 91H"),
+    ("225/45 R17 94W EXTRA LOAD", "225/45 R17 94W"),
+    ("205/55 R16 91V XL M+S", "205/55 R16 91V"),
+    ("225/45 R17 91W RFT", "225/45 R17 91W"),
     ("hola", None),
     (None, None),
 ])
@@ -45,6 +50,12 @@ def test_interpretar_ok():
     r = interpretar(LecturaModelo(medida="205/55R16 91V", dot_fecha="3423", legible=True), hoy=HOY)
     assert r.codigo is not None and r.codigo.texto_original == "205/55 R16 91V"
     assert r.confianza == 0.9 and r.metodo == "claude-vision"
+
+
+@pytest.mark.parametrize("medida", ["205/55 R16 91V XL", "195/65 R15 91H M+S"])
+def test_interpretar_con_sufijos_no_pierde_la_medida(medida):
+    r = interpretar(LecturaModelo(medida=medida, dot_fecha="3423", legible=True), hoy=HOY)
+    assert r.codigo is not None and not any("no se ha leído la medida" in e for e in r.errores)
 
 
 def test_interpretar_marca_ilegible():

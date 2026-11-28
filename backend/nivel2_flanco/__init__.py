@@ -26,6 +26,11 @@ def interpretar(lectura: LecturaModelo, hoy: date | None = None) -> LecturaFlanc
     """Función pura: lo que lee el modelo → LecturaFlanco validada con el nivel 1."""
     hoy = hoy or date.today()
     medida = normalizar_medida(lectura.medida)
+    if medida is None and lectura.medida:
+        # Formato que no reconocemos: si el parser del nivel 1 lo entiende, vale.
+        directo = parsear_codigo(lectura.medida, dot=None, hoy=hoy)
+        if directo.valido:
+            medida = lectura.medida.strip()
     dot = re.sub(r"\D", "", lectura.dot_fecha or "") or None
     problemas = validar(medida, dot, hoy.year)
     texto = " ".join(t for t in (lectura.medida, lectura.dot_completo or lectura.dot_fecha) if t)

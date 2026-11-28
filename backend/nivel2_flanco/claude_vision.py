@@ -45,11 +45,27 @@ class LecturaModelo(BaseModel):
 _CONFUSIONES_DIGITO = str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1", "S": "5", "B": "8"})
 
 
+_SUFIJOS = re.compile(
+    r"(?:\s+|^)(?:EXTRA\s+LOAD|REINFORCED|REINF|XL|RFT|RUN\s*FLAT|RUNFLAT|RF|M\s*[+/&]\s*S|MS|3PMSF|TUBELESS|TL)\s*$"
+)
+
+
+def quitar_sufijos(texto: str) -> str:
+    """Quita marcas que van detrás de la medida y no forman parte de ella:
+    '205/55 R16 91V XL' → '205/55 R16 91V', '195/65 R15 91H M+S' → '195/65 R15 91H'."""
+    t = texto.strip()
+    while True:
+        nuevo = _SUFIJOS.sub("", t).strip()
+        if nuevo == t:
+            return t
+        t = nuevo
+
+
 def normalizar_medida(texto: str | None) -> str | None:
     """'205 / 55R16 91 V' → '205/55 R16 91V'. None si no tiene forma de medida."""
     if not texto:
         return None
-    t = texto.upper().replace("\\", "/").replace("|", "/")
+    t = quitar_sufijos(texto.upper()).replace("\\", "/").replace("|", "/")
     t = re.sub(r"\s*/\s*", "/", t)
     t = re.sub(r"\s+", " ", t).strip()
     m = re.match(r"^(\S+?)/(\S{2})\s*(Z?[RDB])\s*(\S+?)(?:\s+(\S+?)\s*([A-Z]|\(Y\)))?$", t)
