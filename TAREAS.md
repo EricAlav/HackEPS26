@@ -23,8 +23,8 @@
 - **APP → LIDER (integración):** la web móvil va en `backend/app_movil.py` como `APIRouter` (`router`, prefijo `/api`) + estáticos de `frontend/`. Para el `main.py` final: `app.include_router(app_movil.router)` y montar `frontend/` en `/`. Mientras no haya `main.py`, se arranca con `uvicorn backend.app_movil:app`.
 - **APP → LIDER (requirements):** `pytest` ya está; falta `httpx` (lo necesita el `TestClient` de FastAPI en `tests/test_app_movil.py`). ¿Lo añades a `requirements.txt`?
 - ~~APP → VISION (protocolo)~~ Resuelto (Geiss): 1 foto de flanco + 3 de banda (interior, centro, exterior). La app ya guía así, analiza en segundo plano y pide repetir la foto concreta que falle (`errores` "foto N (zona)").
-- **APP → VISION (tiempo):** 16 fotos + vídeo es justo para < 3 min. `medir_dibujo` ya acepta 1 foto con 3 monedas: ¿cuánto error añade frente a 3 fotos? Si es poco, la app pasaría a 8 fotos.
-- **APP → VISION (aviso inmediato):** para avisar al instante de una foto de banda mala (sin esperar a las 3), ¿podéis exponer `comprobar_foto_banda(imagen: bytes) -> list[str]` (vacía = OK)?
+- ~~APP → VISION (tiempo)~~ Resuelto (Geiss): se mantienen 3 fotos de banda; con 3 monedas en 1 foto se tapan entre sí y la curvatura añade > 0,5 mm. Hay que cronometrar el flujo en la sala.
+- ~~APP → VISION (aviso inmediato)~~ Resuelto: `nivel3_dibujo.comprobar_foto_banda` (rama `vision/nivel3-dibujo`). La app la llama al recibir cada foto de banda y avisa al momento con "Repetir". Hasta que esté en `main`, `app_movil.py` usa una versión vacía (no avisa).
 
 ## Decisiones tomadas
 - 2026-11-28: Opción A (un Claude por portátil, coordinación por GitHub). Script de corrección en `eval/run.py`. Python 3.11 + FastAPI.
