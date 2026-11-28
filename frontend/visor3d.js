@@ -611,7 +611,7 @@ function mostrarResumen() {
       .map((r, i) => `<span class="v3-chip" style="border-color:${semaforo(r.mm)[1]}">Ranura ${i + 1}${zona(i) ? ` · ${zona(i)}` : ""}<b>${mm(r.mm)} mm</b></span>`)
       .join("")}</div>
     ${notas.map((t) => `<p class="v3-nota">⚠ ${t}</p>`).join("")}
-    <small>${n} ranura${n > 1 ? "s" : ""} medida${n > 1 ? "s" : ""} en el escaneo 3D, de un borde al otro (nuevo ≈ 8 mm). Orientativo: comparado con calibre en 3 ruedas del stand, error de 0,3 a 2 mm.</small>`;
+    <small>${n} ranura${n > 1 ? "s" : ""} medida${n > 1 ? "s" : ""} en el escaneo 3D, de un borde al otro (nuevo ≈ 8 mm). Orientativo: comparado con calibre en 3 ruedas del stand, el 3D da entre 0,3 y 2 mm de más.</small>`;
   el.style.borderLeftColor = s[1];
   el.hidden = false;
 }
