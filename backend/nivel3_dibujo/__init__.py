@@ -3,15 +3,18 @@
 Protocolo (moneda de 1 €, ver moneda.py):
   - 3 fotos, una por zona y EN ESTE ORDEN: interior, centro, exterior.
     En cada una, una moneda de 1 € de canto en la ranura de esa zona.
-  - O bien 1 foto con 3 monedas (una por ranura): se leen de izquierda a
-    derecha como interior, centro, exterior (foto hecha con el lado interior
-    del neumático a la izquierda). EXPERIMENTAL: sin probar con fotos reales.
+  - Con PISTA (recomendado, PistaMoneda en contratos.py): la app dice dónde está
+    la moneda (círculo de la plantilla de la cámara o toque del usuario) y se
+    busca solo ahí. Con el fondo real del stand es la única forma fiable.
+  - Sin pista: se busca el aro dorado en toda la foto (solo con fondo limpio).
+  - 1 foto con 3 monedas (sin pista): de izquierda a derecha = interior, centro,
+    exterior. EXPERIMENTAL.
 
 Formato de errores (la app depende de él): los errores de una foto concreta
 empiezan por «foto N (zona): …», con N = 1, 2, 3.
 
-comprobar_foto_banda(imagen) → lista de problemas de UNA foto, al momento
-(vacía = foto buena), para avisar sin esperar a tener las tres.
+comprobar_foto_banda(imagen, pista) → lista de problemas de UNA foto, al momento
+(vacía = foto buena), con el mismo criterio que medir_dibujo.
 """
 
 from __future__ import annotations
@@ -19,10 +22,15 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from backend.contratos import MedidaDibujo, Referencia, estado_por_profundidad
-from backend.nivel3_dibujo.moneda import MedidaMoneda, medir_imagen
+from backend.contratos import MedidaDibujo, PistaMoneda, Referencia, estado_por_profundidad
+from backend.nivel3_dibujo.moneda import MedidaMoneda, medir_en_zona, medir_imagen
 
 ZONAS = ("interior", "centro", "exterior")
+
+RADIO_MIN_PX = 60  # radio de la moneda en píxeles: por debajo, 1 px de error son ~0,2 mm
+NITIDEZ_MIN = 60.0  # varianza del laplaciano, con la moneda reducida a 100 px de radio
+
+NO_ESTA_EN_PLANTILLA = "no se ve la moneda donde indica la plantilla: encaja la moneda en el círculo"
 
 
 def _decodificar(imagen: bytes) -> np.ndarray | None:
@@ -35,35 +43,54 @@ def _mejor(medidas: list[MedidaMoneda]) -> MedidaMoneda | None:
     return max(medidas, key=lambda m: (m.confianza, m.radio_px)) if medidas else None
 
 
-RADIO_MIN_PX = 40  # por debajo, 1 px de error son > 0,3 mm
-NITIDEZ_MIN = 60.0  # varianza del laplaciano en el borde de la moneda
+def _medir_una(img: np.ndarray, pista: PistaMoneda | None) -> tuple[MedidaMoneda | None, str | None]:
+    """Una foto → (medida buena, None) o (None, motivo del error)."""
+    if pista is not None:
+        alto, ancho = img.shape[:2]
+        m = medir_en_zona(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
+        if m is None:
+            return None, NO_ESTA_EN_PLANTILLA
+        if not m.valida:
+            return None, m.avisos[0] if m.avisos else "medida imposible"
+        return m, None
+    todas = medir_imagen(img)
+    buenas = [m for m in todas if m.valida]
+    if buenas:
+        return _mejor(buenas), None
+    if not todas:
+        return None, "no se ve la moneda"
+    return None, next((a for m in todas for a in m.avisos), "medida imposible")
 
 
-def comprobar_foto_banda(imagen: bytes) -> list[str]:
+def comprobar_foto_banda(imagen: bytes, pista: PistaMoneda | None = None) -> list[str]:
     """Comprobación rápida de UNA foto de la banda. Lista vacía = foto buena.
 
-    Los textos van dirigidos al recepcionista (qué hacer para repetirla bien).
-    No lanza excepciones.
+    Mismo criterio que medir_dibujo (con o sin pista). Los textos van dirigidos
+    al recepcionista (qué hacer para repetirla bien). No lanza excepciones.
     """
     try:
         img = _decodificar(imagen)
         if img is None:
             return ["no se puede leer la imagen: vuelve a hacer la foto"]
-        todas = medir_imagen(img)
-        if not todas:
-            return ["no se ve la moneda: ponla de canto en la ranura y que salga entera en la foto"]
-        m = _mejor([x for x in todas if x.valida]) or _mejor(todas)
-        if not m.valida:
-            return ["la moneda se ve entera: métela hasta el fondo de la ranura y haz la foto a la altura de la banda"]
+        m, motivo = _medir_una(img, pista)
+        if m is None:
+            if motivo == "no se ve la moneda":
+                return ["no se ve la moneda: ponla de canto en la ranura y que salga entera en la foto"]
+            if motivo and "corte" in motivo:
+                return ["la moneda se ve entera: métela hasta el fondo de la ranura y haz la foto a la altura de la banda"]
+            return [motivo or "no se ha podido medir: repite la foto"]
         problemas = []
         alto, ancho = img.shape[:2]
         cx, cy, r = *m.centro_px, m.radio_px
-        if r < RADIO_MIN_PX * max(alto, ancho) / 1000:
+        if r < RADIO_MIN_PX:
             problemas.append("la moneda sale muy pequeña: acerca el móvil (a un palmo)")
         if cx - r < 0 or cx + r > ancho or cy - r < 0:
             problemas.append("la moneda se sale de la foto: centra la moneda")
         x0, y0 = max(0, int(cx - r)), max(0, int(cy - r))
         recorte = cv2.cvtColor(img[y0:int(cy + r), x0:int(cx + r)], cv2.COLOR_BGR2GRAY)
+        if recorte.size:
+            f = 100.0 / max(r, 1.0)  # nitidez comparable sea cual sea la resolución
+            recorte = cv2.resize(recorte, None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
         if recorte.size and cv2.Laplacian(recorte, cv2.CV_64F).var() < NITIDEZ_MIN:
             problemas.append("la foto está movida o desenfocada: sujeta el móvil quieto y toca la moneda para enfocar")
         problemas += [a for a in m.avisos if "inclinado" in a]
@@ -72,7 +99,11 @@ def comprobar_foto_banda(imagen: bytes) -> list[str]:
         return [f"error interno al comprobar la foto: {type(e).__name__}"]
 
 
-def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONEDA_1EUR) -> MedidaDibujo:
+def medir_dibujo(
+    imagenes: list[bytes],
+    referencia: Referencia = Referencia.MONEDA_1EUR,
+    pistas: list[PistaMoneda | None] | None = None,
+) -> MedidaDibujo:
     if referencia not in (Referencia.MONEDA_1EUR, Referencia.NINGUNA):
         return MedidaDibujo(errores=[f"referencia {referencia.value} no soportada: usa moneda de 1 €"])
     if not imagenes:
@@ -82,38 +113,38 @@ def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONE
     notas: list[str] = []
     por_zona: dict[str, MedidaMoneda] = {}
 
+    if pistas is not None and len(pistas) != len(imagenes):
+        notas.append(f"se han recibido {len(pistas)} pistas para {len(imagenes)} fotos: se ignoran las pistas")
+        pistas = None
+    pistas = (pistas or [None] * len(imagenes))[:3]
     if len(imagenes) > 3:
         notas.append(f"se han recibido {len(imagenes)} fotos: solo se usan las 3 primeras (interior, centro, exterior)")
     fotos = [_decodificar(b) for b in imagenes[:3]]
     for i, img in enumerate(fotos):
         if img is None:
             errores.append(f"foto {i + 1} ({ZONAS[i]}): no se puede leer la imagen")
-    fotos_ok = [(i, img) for i, img in enumerate(fotos) if img is not None]
 
-    def validas(img, etiqueta: str) -> list[MedidaMoneda]:
-        """Monedas con medida posible; si solo hay inválidas, lo apunta como error."""
-        todas = medir_imagen(img)
-        buenas = [m for m in todas if m.valida]
-        if not todas:
-            errores.append(f"{etiqueta}: no se ve la moneda")
-        elif not buenas:
-            motivo = next((a for m in todas for a in m.avisos), "medida imposible")
-            errores.append(f"{etiqueta}: {motivo}")
-        return buenas
-
-    if len(imagenes) == 1 and fotos_ok:
-        # Una sola foto: ¿tiene varias monedas?
-        medidas = validas(fotos_ok[0][1], "foto 1")
+    if len(imagenes) == 1 and fotos[0] is not None and pistas[0] is None:
+        # Una sola foto sin pista: ¿tiene varias monedas? (EXPERIMENTAL)
+        todas = medir_imagen(fotos[0])
+        medidas = [m for m in todas if m.valida]
         if len(medidas) >= 3:
             medidas = sorted(sorted(medidas, key=lambda m: -m.radio_px)[:3], key=lambda m: m.centro_px[0])
             por_zona = dict(zip(ZONAS, medidas))
         elif medidas:
             por_zona["centro"] = _mejor(medidas)
             notas.append("solo se ha medido una zona: haz una foto por zona para tener las tres")
+        else:
+            motivo = next((a for m in todas for a in m.avisos), "no se ve la moneda")
+            errores.append(f"foto 1 ({ZONAS[0]}): {motivo}")
     else:
-        for i, img in fotos_ok:
-            m = _mejor(validas(img, f"foto {i + 1} ({ZONAS[i]})"))
-            if m is not None:
+        for i, img in enumerate(fotos):
+            if img is None:
+                continue
+            m, motivo = _medir_una(img, pistas[i])
+            if m is None:
+                errores.append(f"foto {i + 1} ({ZONAS[i]}): {motivo}")
+            else:
                 por_zona[ZONAS[i]] = m
 
     for zona, m in por_zona.items():
@@ -131,7 +162,7 @@ def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONE
         minimo_mm=minimo,
         estado=estado_por_profundidad(minimo),
         confianza=round(min(m.confianza for m in por_zona.values()), 2),
-        metodo="moneda_1eur",
+        metodo="moneda_1eur_pista" if any(p is not None for p in pistas) else "moneda_1eur",
         notas=notas,
         errores=errores,
     )
