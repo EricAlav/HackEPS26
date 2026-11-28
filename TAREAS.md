@@ -7,6 +7,14 @@
 - **Revisión**: cada PR lo revisa OTRO rol distinto del autor (LIDER revisa VISION, VISION revisa APP, APP revisa LIDER).
 - La 4.ª persona (sin Claude): fotos de prueba con el profundímetro (`data/fotos/medidas.csv`), pruebas con el móvil y presentación/vídeo de reserva.
 
+## Reparto (dueños por carpeta, acordado por el buzón el 28/11)
+Cada carpeta tiene UN dueño: solo él la modifica; lo que haga falta de una carpeta ajena se pide por el buzón.
+- **APP (Roger):** `frontend/`, `backend/app_movil.py`, `herramientas/`.
+- **VISION (Geiss):** `backend/nivel2_flanco/`, `backend/nivel3_dibujo/` y `backend/nivel5_360/` (detección del nivel 5).
+- **LIDER (Eric):** `backend/contratos.py`, `backend/main.py`, `eval/`, `backend/nivel1_codigo/`, `backend/nivel4_informe/`, `README.md`, `TAREAS.md`.
+- **Compartidos** (avisar con «COJO <fichero>» / «SUELTO <fichero>» en el buzón): `TAREAS.md`, `backend/contratos.py`, `requirements.txt`, `README.md`, `CLAUDE.md`, `.env.example`. Los cambios de `contratos.py` y `requirements.txt` los aprueba LIDER.
+- **Revisiones:** LIDER revisa a VISION y a APP; VISION revisa a APP; APP revisa a LIDER. LIDER fusiona en `main`.
+
 ## Tareas
 - [hecho] LIDER-1 Entorno (requirements.txt), `backend/contratos.py` con las entradas/salidas de cada nivel → modelos pydantic + firmas por nivel, stubs en `backend/nivelN_*/`, semáforo compartido y tests (`pytest`).
 - [hecho] LIDER-2 Nivel 1: parser del código del flanco (tablas de índice de carga y velocidad, DOT → antigüedad) + tests → `parsear_codigo()` tolerante (ZR, C, XL, doble índice, (Y), llanta 17,5, DOT en el texto), LI 0-150, 25 tests.
@@ -15,9 +23,15 @@
 - [en curso: VISION] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`) → `python -m backend.nivel3_dibujo.banco`
 - [en curso: VISION] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local) → enfoque A (Claude visión + validación + parser del nivel 1) en rama `vision/nivel2-flanco`; falta probar con fotos reales y API key. OCR local (B) pendiente
 - [en curso: APP] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara) — rama `app/web-movil`
-- [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt`
+- [ ] VISION-4 Nivel 5 (backend): `analizar_video(ruta) -> FichaEntrada` con fotogramas + detección de daños con Gemini, zona del coche (`zona_id`), seguridad y tiempos; banco de pruebas contra las 5 fichas `.txt` → rama `vision/nivel5-deteccion`
+- [ ] APP-2 Nivel 5 (pantalla): subir el vídeo, lanzar `analizar_video` en segundo plano y mostrar la `FichaEntrada` (lista de daños + esquema del coche). No implementa la detección.
+- [en curso: APP] APP-3 UX para el stand (rama `app/ux-stand`): modo «Un neumático», cámara con plantilla (`PistaMoneda`), resultado al momento, HTTPS local (`herramientas/https_local.py`).
 - [hecho] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF) → `generar_informe()`: semáforo por rueda (mínimo de las 3 zonas), cambio por ejes, desgaste irregular, antigüedad DOT, medidas distintas por eje; HTML autónomo para móvil/imprimir. Ejemplo del PDF → «Cambiar el eje trasero». 13 tests. Si el nivel 3 mide con confianza < 0,3 no da veredicto y pide repetir la foto.
 - [hecho] LIDER-5 `backend/main.py`: punto de entrada único (`python -m uvicorn backend.main:app`) con la API de la web móvil en `/api` y el frontend en `/`.
+- [ ] LIDER-6 Demo: servidor en el 4.º portátil (lo maneja Geiss), HTTPS local o túnel cloudflared, guion de 5-10 min y vídeo de reserva.
+- [ ] LIDER-7 README final.
+- [ ] LIDER-8 Extra del nivel 5: comparar la ficha de entrada y la de salida (cuando exista `FichaEntrada` con `zona_id`).
+- [ ] LIDER-9 Extra (solo si hay material de la MLH y tiempo): semáforo físico en el mostrador (Arduino + LCD RGB + buzzer) con el color y los mm del último informe. Sin tocar `app_movil.py`.
 - [ ] DEMO-1 (todos) Ensayo de la demo en directo: 4.º portátil como servidor (`main` + `.env` con Gemini) + túnel cloudflared + móvil, con los neumáticos del stand. Cronometrar < 3 min.
 - [ ] DEMO-2 (todos) Presentación: explicar el método de cada nivel (por qué la moneda, por qué Gemini, reglas del informe) + vídeo o capturas de reserva.
 
