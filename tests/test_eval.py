@@ -56,6 +56,25 @@ def test_nivel3_ordena_por_zona_y_deja_huecos(tmp_path, monkeypatch):
     assert recibido[2] == [b"interior", b"centro"]
 
 
+def test_nivel2_ok_si_la_medida_es_valida_aunque_falte_el_dot(tmp_path, monkeypatch):
+    import eval.run as run
+    from backend.contratos import LecturaFlanco
+    from backend.nivel1_codigo import parsear_codigo
+
+    def falso(imagen):
+        if imagen == b"buena":
+            return LecturaFlanco(texto_detectado="205/55 R16 91V", codigo=parsear_codigo("205/55 R16 91V"),
+                                 confianza=0.7, errores=["no se ve la fecha DOT (puede estar en el otro lado del neumático)"])
+        return LecturaFlanco(errores=["no se ha leído la medida"])
+
+    monkeypatch.setattr(run, "leer_flanco", falso)
+    (tmp_path / "a.jpg").write_bytes(b"buena")
+    (tmp_path / "b.jpg").write_bytes(b"mala")
+    a, b = corregir(tmp_path, 2)
+    assert a.ok and "DOT" in a.error
+    assert not b.ok
+
+
 def test_excepcion_en_un_elemento_no_aborta(tmp_path, monkeypatch):
     import eval.run as run
 
