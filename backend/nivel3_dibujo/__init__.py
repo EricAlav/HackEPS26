@@ -39,15 +39,28 @@ def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONE
     notas: list[str] = []
     por_zona: dict[str, MedidaMoneda] = {}
 
+    if len(imagenes) > 3:
+        notas.append(f"se han recibido {len(imagenes)} fotos: solo se usan las 3 primeras (interior, centro, exterior)")
     fotos = [_decodificar(b) for b in imagenes[:3]]
     for i, img in enumerate(fotos):
         if img is None:
-            errores.append(f"foto {i + 1}: no se puede leer la imagen")
+            errores.append(f"foto {i + 1} ({ZONAS[i]}): no se puede leer la imagen")
     fotos_ok = [(i, img) for i, img in enumerate(fotos) if img is not None]
+
+    def validas(img, etiqueta: str) -> list[MedidaMoneda]:
+        """Monedas con medida posible; si solo hay inválidas, lo apunta como error."""
+        todas = medir_imagen(img)
+        buenas = [m for m in todas if m.valida]
+        if not todas:
+            errores.append(f"{etiqueta}: no se ve la moneda")
+        elif not buenas:
+            motivo = next((a for m in todas for a in m.avisos), "medida imposible")
+            errores.append(f"{etiqueta}: {motivo}")
+        return buenas
 
     if len(imagenes) == 1 and fotos_ok:
         # Una sola foto: ¿tiene varias monedas?
-        medidas = medir_imagen(fotos_ok[0][1])
+        medidas = validas(fotos_ok[0][1], "foto 1")
         if len(medidas) >= 3:
             medidas = sorted(sorted(medidas, key=lambda m: -m.radio_px)[:3], key=lambda m: m.centro_px[0])
             por_zona = dict(zip(ZONAS, medidas))
@@ -56,10 +69,8 @@ def medir_dibujo(imagenes: list[bytes], referencia: Referencia = Referencia.MONE
             notas.append("solo se ha medido una zona: haz una foto por zona para tener las tres")
     else:
         for i, img in fotos_ok:
-            m = _mejor(medir_imagen(img))
-            if m is None:
-                errores.append(f"foto {i + 1} ({ZONAS[i]}): no se ve la moneda")
-            else:
+            m = _mejor(validas(img, f"foto {i + 1} ({ZONAS[i]})"))
+            if m is not None:
                 por_zona[ZONAS[i]] = m
 
     for zona, m in por_zona.items():

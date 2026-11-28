@@ -34,6 +34,7 @@ class MedidaMoneda:
     mm_por_px: float
     confianza: float  # 0-1: lo bien que encaja el círculo y lo recto que es el corte
     avisos: list[str] = field(default_factory=list)
+    valida: bool = True  # False si no hay medida posible (p. ej. moneda entera, sin corte)
 
 
 # ---------------------------------------------------------------- geometría
@@ -110,7 +111,7 @@ def profundidad_desde_contorno(contorno: np.ndarray) -> MedidaMoneda:
         corte = corte[dentro]
     if len(corte) < 5:
         avisos.append("no se ve el corte de la goma: ¿moneda fuera de la ranura?")
-        return MedidaMoneda(0.0, (cx, cy), r, DIAMETRO_MONEDA_1EUR_MM / (2 * r), 0.0, avisos)
+        return MedidaMoneda(0.0, (cx, cy), r, DIAMETRO_MONEDA_1EUR_MM / (2 * r), 0.0, avisos, valida=False)
 
     p0, d = _ajustar_recta(corte)
     normal = np.array([-d[1], d[0]])

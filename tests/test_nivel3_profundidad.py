@@ -115,6 +115,37 @@ def test_una_foto_con_tres_monedas():
     assert r.estado == Estado.ILEGAL
 
 
+def moneda_entera():
+    img = np.full((480, 640, 3), FONDO, np.uint8)
+    cv2.circle(img, (320, 240), 120, DORADO, -1)
+    return con_ruido(img)
+
+
+def test_moneda_entera_es_error_no_0mm():
+    """Moneda fuera de la ranura: no hay corte de la goma → error, nunca 0 mm."""
+    r = medir_dibujo([a_bytes(moneda_entera())])
+    assert r.minimo_mm is None and r.estado is None
+    assert any("corte" in e for e in r.errores)
+
+
+def test_moneda_entera_en_una_zona_no_afecta_a_las_otras():
+    r = medir_dibujo([a_bytes(foto(5.0)), a_bytes(moneda_entera()), a_bytes(foto(3.5))])
+    assert r.centro_mm is None and abs(r.interior_mm - 5.0) < 0.3 and abs(r.exterior_mm - 3.5) < 0.3
+    assert any("centro" in e and "corte" in e for e in r.errores)
+
+
+def test_hueco_vacio_no_desplaza_zonas():
+    """eval/run.py manda b'' si falta una zona: el resto mantiene su posición."""
+    r = medir_dibujo([b"", a_bytes(foto(4.5)), a_bytes(foto(2.5))])
+    assert r.interior_mm is None and abs(r.centro_mm - 4.5) < 0.3 and abs(r.exterior_mm - 2.5) < 0.3
+    assert any("interior" in e for e in r.errores)
+
+
+def test_mas_de_tres_fotos_avisa():
+    f = a_bytes(foto(5.0))
+    assert any("4 fotos" in n for n in medir_dibujo([f, f, f, f]).notas)
+
+
 def test_entradas_malas_no_lanzan():
     assert medir_dibujo([]).errores
     assert medir_dibujo([b"no es una imagen"]).errores
