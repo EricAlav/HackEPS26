@@ -44,6 +44,8 @@ class MedidaMoneda:
     confianza: float  # 0-1: lo bien que encaja el círculo y lo recto que es el corte
     avisos: list[str] = field(default_factory=list)
     valida: bool = True  # False si no hay medida posible (p. ej. moneda entera, sin corte)
+    # Borde de la goma en píxeles de la foto: y = pendiente·x + ordenada (para dibujar la explicación)
+    linea_goma: tuple[float, float] | None = None
 
 
 # ---------------------------------------------------------------- geometría
@@ -381,7 +383,9 @@ def medir_en_zona(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float) -> Med
     if confianza < CONFIANZA_MIN:
         avisos.insert(0, "medida poco fiable: repite la foto con la moneda bien encajada en el círculo")
         return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos, valida=False)
-    return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos)
+    # Recta en píxeles de la foto original (el ROI está reducido ×s y desplazado x0, y0).
+    linea_foto = (float(m_), float(b_ / s + y0 - m_ * x0))
+    return MedidaMoneda(round(prof, 2), centro_px, r / s, mm_px, confianza, avisos, linea_goma=linea_foto)
 
 
 def medir_foto(ruta: str) -> MedidaMoneda | None:
@@ -394,3 +398,28 @@ def medir_foto(ruta: str) -> MedidaMoneda | None:
         return None
     return max(medidas, key=lambda m: (m.confianza, m.radio_px))
 
+
+
+def candidatos_cerca(img_bgr: np.ndarray, cx0: float, cy0: float, r0: float,
+                     margen: float = 2.4, rmin: float = 0.35, rmax: float = 1.5, maximo: int = 6):
+    """Círculos (cx, cy, r) en píxeles cerca de la pista, de CUALQUIER tamaño razonable.
+
+    Para cuando la moneda no coincide con el círculo de la plantilla (foto hecha más
+    cerca o más lejos, o descentrada). Busca en un cuadrado de ±margen·r0 alrededor del
+    centro con radios entre rmin·r0 y rmax·r0; ordenados de más votos a menos.
+    """
+    alto, ancho = img_bgr.shape[:2]
+    x0, y0 = int(max(0, cx0 - margen * r0)), int(max(0, cy0 - margen * r0))
+    x1, y1 = int(min(ancho, cx0 + margen * r0)), int(min(alto, cy0 + margen * r0))
+    if x1 - x0 < 20 or y1 - y0 < 20:
+        return []
+    s = min(1.0, 480.0 / max(x1 - x0, y1 - y0))
+    gris = cv2.cvtColor(img_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    if s < 1:
+        gris = cv2.resize(gris, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    gris = cv2.medianBlur(gris, 5)
+    c = cv2.HoughCircles(gris, cv2.HOUGH_GRADIENT, dp=1.2, minDist=max(8, rmin * r0 * s),
+                         param1=90, param2=24, minRadius=int(rmin * r0 * s), maxRadius=int(rmax * r0 * s))
+    if c is None:
+        return []
+    return [(x / s + x0, y / s + y0, r / s) for x, y, r in c[0][:maximo]]

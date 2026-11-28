@@ -106,3 +106,33 @@ def test_foto_real_moneda_fuera_de_la_ranura_es_error():
     ruta, p = REAL_FUERA
     r = medir_dibujo([ruta.read_bytes()], pistas=[p])
     assert r.interior_mm is None and "ranura" in r.errores[0]
+
+
+def test_imagen_explicada():
+    from backend.nivel3_dibujo.explicar import imagen_explicada
+
+    jpg = imagen_explicada(a_bytes(escena_con_distracciones(4.0)), pista(320, 230, 120))
+    img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+    assert img is not None and img.shape[1] == 720
+    assert imagen_explicada(b"no es una imagen") is None
+    assert imagen_explicada(a_bytes(escena_con_distracciones(4.0)), pista(540, 380, 60)) is None  # sin moneda ahí
+
+
+@pytest.mark.parametrize("radio_real", [70, 120, 170])
+def test_moneda_a_otra_distancia_que_la_plantilla(radio_real):
+    """Foto más cerca o más lejos de lo que marca la plantilla (visto en real con la app)."""
+    img = escena_realista(4.0, radio_px=radio_real, cx=300, cy=230)
+    r = medir_dibujo([a_bytes(img)], pistas=[pista(340, 240, 120)])
+    assert r.errores == [] and abs(r.interior_mm - 4.0) < 0.4
+
+
+APP = Path(__file__).resolve().parent.parent / "data" / "fotos" / "lote3_app"
+
+
+@pytest.mark.skipif(not APP.exists(), reason="fotos de la app no disponibles (data/ no está en git)")
+def test_fotos_reales_de_la_app_se_miden_todas():
+    p = PistaMoneda(x=0.5, y=0.5, r=0.125)  # la plantilla de la app
+    for d in sorted(APP.iterdir()):
+        fotos = [(d / f"DI_banda_{z}.jpg").read_bytes() for z in ("interior", "centro", "exterior")]
+        r = medir_dibujo(fotos, pistas=[p, p, p])
+        assert r.errores == [] and all(1.0 < v < 9.0 for v in (r.interior_mm, r.centro_mm, r.exterior_mm))

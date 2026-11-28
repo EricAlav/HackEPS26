@@ -11,6 +11,8 @@ Nunca lanza: sin clave, sin red o con un vídeo ilegible devuelve errores=[...].
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -52,12 +54,62 @@ def construir_ficha(lectura, ruta: Path | None = None, guardar_fotos: bool = Tru
                         recorrido=lectura.recorrido, desperfectos=desperfectos, notas=notas)
 
 
-def analizar_video(ruta: Path, client=None) -> FichaEntrada:
+def _huella(ruta: Path) -> str:
+    h = hashlib.sha256()
+    with ruta.open("rb") as f:
+        for bloque in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloque)
+    return h.hexdigest()
+
+
+def ruta_ficha_guardada(ruta: Path) -> Path:
+    """Ficha ya analizada, junto al vídeo: <video>.ficha_n5.json."""
+    return ruta.with_name(ruta.name + ".ficha_n5.json")
+
+
+def _leer_guardada(ruta: Path, huella: str) -> FichaEntrada | None:
+    """La ficha guardada si es de ESTE vídeo (misma huella) y sus fotos siguen ahí."""
+    try:
+        datos = json.loads(ruta_ficha_guardada(ruta).read_text(encoding="utf-8"))
+        if datos.get("sha256") != huella:
+            return None
+        ficha = FichaEntrada.model_validate(datos["ficha"])
+        if any(d.fotograma and not (ruta.parent / d.fotograma).exists() for d in ficha.desperfectos):
+            return None
+        return ficha
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _guardar(ruta: Path, huella: str, ficha: FichaEntrada) -> None:
+    try:
+        ruta_ficha_guardada(ruta).write_text(
+            json.dumps({"sha256": huella, "ficha": ficha.model_dump(mode="json")}, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    except OSError:
+        pass  # sin guardar: la próxima vez se vuelve a analizar
+
+
+def analizar_video(ruta: Path, client=None, usar_guardada: bool = True) -> FichaEntrada:
+    """Vídeo → FichaEntrada. Si ESTE vídeo ya se analizó bien, devuelve la ficha guardada
+    sin llamar a la API (ahorra cuota: en la demo se analiza antes y se enseña la guardada)."""
     ruta = Path(ruta)
     if not ruta.is_file():
         return FichaEntrada(errores=[f"no existe el vídeo: {ruta.name}"])
     if duracion_s(ruta) is None:
         return FichaEntrada(errores=["no se puede leer el vídeo (formato no soportado o fichero dañado)"])
+    huella = _huella(ruta)
+    if usar_guardada:
+        guardada = _leer_guardada(ruta, huella)
+        if guardada is not None:
+            return guardada
+    ficha = _analizar_con_api(ruta, client)
+    if not ficha.errores:
+        _guardar(ruta, huella, ficha)
+    return ficha
+
+
+def _analizar_con_api(ruta: Path, client=None) -> FichaEntrada:
     info: dict = {}
     try:
         from backend.nivel5_360.deteccion import detectar_en_video

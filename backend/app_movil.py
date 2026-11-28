@@ -451,6 +451,121 @@ def ver_archivo(id_: str, nombre: str):
     return FileResponse(_dir_inspeccion(id_) / nombre)
 
 
+# --------------------------------------------------------------------------
+# Escaneos 3D (visor de la rueda): archivos de Scaniverse u otra app LiDAR
+# --------------------------------------------------------------------------
+MAX_ESCANEO = 200 * 1024 * 1024  # 200 MB por archivo
+EXT_MODELO = {".glb", ".obj", ".ply", ".stl"}
+EXT_AUXILIAR = {".mtl", ".jpg", ".jpeg", ".png"}  # material y textura del OBJ
+_NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+_ID_ESCANEO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class Escaneo(BaseModel):
+    id: str
+    nombre: str = ""
+    creado: datetime
+    modelo: str  # archivo principal (glb/obj/ply/stl)
+    archivos: list[str]
+    url: str = ""  # URL del modelo, para el visor
+
+
+def carpeta_escaneos() -> Path:
+    """Escaneos 3D subidos (ignorada por git: data/*)."""
+    return Path(os.environ.get("RODI_ESCANEOS_DIR", RAIZ / "data" / "escaneos3d"))
+
+
+def _dir_escaneo(id_: str) -> Path:
+    if not _ID_ESCANEO.match(id_):
+        raise HTTPException(404, "Escaneo no encontrado")
+    return carpeta_escaneos() / id_
+
+
+def _nombre_archivo(nombre: str | None) -> str:
+    """Nombre sin carpetas ni caracteres raros. Se conservan los nombres porque
+    el .obj apunta al .mtl y el .mtl a la textura por su nombre."""
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", Path(nombre or "").name).lstrip("._")
+    if not _NOMBRE_SEGURO.match(base):
+        raise HTTPException(400, "Nombre de archivo no válido")
+    return base
+
+
+def _quitar_comentarios_obj(ruta: Path) -> None:
+    """Scaniverse escribe en la cabecera la posición GPS: no la guardamos."""
+    lineas = ruta.read_bytes().splitlines(keepends=True)
+    ruta.write_bytes(b"".join(l for l in lineas if not l.lstrip().startswith(b"#")))
+
+
+def _cargar_escaneo(id_: str) -> Escaneo:
+    fichero = _dir_escaneo(id_) / "escaneo.json"
+    if not fichero.exists():
+        raise HTTPException(404, "Escaneo no encontrado")
+    esc = Escaneo.model_validate_json(fichero.read_text(encoding="utf-8"))
+    esc.url = f"/api/escaneos/{esc.id}/{esc.modelo}"
+    return esc
+
+
+@router.post("/escaneos", response_model=Escaneo, status_code=201)
+def subir_escaneo(archivos: list[UploadFile] = File(...), nombre: str = Form("")) -> Escaneo:
+    """Sube un escaneo 3D: un modelo (.glb, .obj, .ply o .stl) y, si es un .obj,
+    su .mtl y su textura."""
+    nombres = [_nombre_archivo(a.filename) for a in archivos]
+    if len(set(n.lower() for n in nombres)) != len(nombres):
+        raise HTTPException(400, "Hay archivos repetidos")
+    exts = [Path(n).suffix.lower() for n in nombres]
+    raros = [n for n, e in zip(nombres, exts) if e not in EXT_MODELO | EXT_AUXILIAR]
+    if raros:
+        raise HTTPException(400, f"Formato no admitido: {', '.join(raros)} (vale GLB, OBJ, PLY o STL)")
+    modelos = [n for n, e in zip(nombres, exts) if e in EXT_MODELO]
+    if len(modelos) != 1:
+        raise HTTPException(400, "Sube un solo modelo 3D (GLB, OBJ, PLY o STL) y, si es OBJ, su .mtl y su textura")
+    id_ = uuid.uuid4().hex
+    d = _dir_escaneo(id_)
+    d.mkdir(parents=True)
+    try:
+        for subida, n in zip(archivos, nombres):
+            _guardar_subida(subida, d / n, MAX_ESCANEO)
+            if n.lower().endswith(".obj"):
+                _quitar_comentarios_obj(d / n)
+    except HTTPException:
+        for f in d.iterdir():
+            f.unlink()
+        d.rmdir()
+        raise
+    esc = Escaneo(
+        id=id_,
+        nombre=nombre.strip()[:60] or Path(modelos[0]).stem,
+        creado=datetime.now(timezone.utc),
+        modelo=modelos[0],
+        archivos=nombres,
+    )
+    (d / "escaneo.json").write_text(esc.model_dump_json(indent=2), encoding="utf-8")
+    return _cargar_escaneo(id_)
+
+
+@router.get("/escaneos", response_model=list[Escaneo])
+def lista_escaneos() -> list[Escaneo]:
+    raiz = carpeta_escaneos()
+    if not raiz.exists():
+        return []
+    escaneos = []
+    for d in raiz.iterdir():
+        if d.is_dir() and _ID_ESCANEO.match(d.name) and (d / "escaneo.json").exists():
+            try:
+                escaneos.append(_cargar_escaneo(d.name))
+            except Exception:
+                log.warning("escaneo ilegible: %s", d.name)
+    return sorted(escaneos, key=lambda e: e.creado, reverse=True)
+
+
+@router.get("/escaneos/{id_}/{nombre}")
+def ver_archivo_escaneo(id_: str, nombre: str):
+    esc = _cargar_escaneo(id_)
+    if nombre not in esc.archivos:  # solo archivos registrados
+        raise HTTPException(404, "Archivo no encontrado")
+    return FileResponse(_dir_escaneo(id_) / nombre)
+
+
 @router.get("/inspecciones/{id_}/informe", response_model=Informe)
 def informe(id_: str) -> Informe:
     """Junta lo capturado y lo analizado y pide el informe al nivel 4."""
