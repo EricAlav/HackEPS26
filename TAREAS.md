@@ -13,7 +13,7 @@
 - [ ] LIDER-3 `eval/run.py`: imágenes → JSON por elemento (formato: PENDIENTE de confirmar con RODI)
 - [ ] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 €
 - [ ] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`)
-- [ ] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local)
+- [en curso: VISION] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local) → enfoque A (Claude visión + validación + parser del nivel 1) implementado en rama `vision/nivel2-flanco`; falta probar con fotos reales y API key. OCR local (B) pendiente
 - [ ] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara)
 - [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt`
 - [ ] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF)
