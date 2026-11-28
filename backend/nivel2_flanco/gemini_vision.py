@@ -32,7 +32,10 @@ from backend.nivel2_flanco.claude_vision import (
 log = logging.getLogger("nivel2.gemini")
 
 # Probados el 28/11/2026 con una clave nueva de AI Studio (los 2.5 ya dan 404 a claves nuevas).
-MODELOS_GEMINI = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
+# Capa gratuita: 20 peticiones/día POR MODELO, y 3.6-flash y 3.5-flash COMPARTEN cuota
+# (el 429 de 3.5-flash dice 'model': 'gemini-3.6-flash'). Por eso el respaldo usa modelos
+# con cuota propia: así hay ~60 peticiones al día en lugar de 20.
+MODELOS_GEMINI = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 MODELO_GEMINI = MODELOS_GEMINI[0]
 REINTENTOS_POR_MODELO = 2  # intentos extra ante 503/500 antes de pasar al siguiente modelo
 TIMEOUT_S = 30  # por petición; si se cuelga, se pasa al siguiente modelo (GEMINI_TIMEOUT_S en el .env)
