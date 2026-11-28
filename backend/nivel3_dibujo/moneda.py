@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from backend.contratos import CONFIANZA_MIN_DIBUJO
+
 DIAMETRO_MONEDA_1EUR_MM = 23.25
 
 ZONAS = ("interior", "centro", "exterior")
@@ -213,7 +215,7 @@ def _filtrar_candidatos(mask: np.ndarray, forma, area_min_frac: float) -> list[n
 
 
 RADIO_MAX_FRAC = 0.3  # sin pista: la moneda no ocupa más del 60 % del lado corto de la foto
-CONFIANZA_MIN = 0.3  # con pista: por debajo, error de esa foto (mismo listón que el informe del nivel 4)
+CONFIANZA_MIN = CONFIANZA_MIN_DIBUJO  # con pista: por debajo, error de esa foto (contratos.py)
 CONFIANZA_MIN_SIN_PISTA = 0.5  # sin pista hay que ser más exigente: el fondo puede parecer una moneda
 
 
