@@ -186,14 +186,3 @@ def medir_foto(ruta: str) -> MedidaMoneda | None:
     if not medidas:
         return None
     return max(medidas, key=lambda m: (m.confianza, m.radio_px))
-
-
-def semaforo(mm: float) -> str:
-    """Semáforo del reto: <1,6 ilegal · 1,6-3 cambiar · 3-4 planificar · ≥4 correcto."""
-    if mm < 1.6:
-        return "ilegal"
-    if mm < 3:
-        return "cambiar"
-    if mm < 4:
-        return "planificar"
-    return "correcto"

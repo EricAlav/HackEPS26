@@ -10,8 +10,8 @@ Formato de data/fotos/medidas.csv (una fila por foto, una moneda por foto):
   - mm:   lectura del profundímetro en esa ranura
 
 Uso (PowerShell, desde la raíz del repo):
-    .\\.venv\\Scripts\\python.exe backend\\banco_nivel3.py
-    .\\.venv\\Scripts\\python.exe backend\\banco_nivel3.py --debug   # guarda imágenes anotadas en data/fotos/_debug/
+    python -m backend.nivel3_dibujo.banco
+    python -m backend.nivel3_dibujo.banco --debug   # guarda imágenes anotadas en data/fotos/_debug/
 """
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ import sys
 
 import cv2
 
-sys.path.insert(0, os.path.dirname(__file__))
-from nivel3_profundidad import medir_imagen  # noqa: E402
+RAIZ = os.path.join(os.path.dirname(__file__), "..", "..")
+sys.path.insert(0, RAIZ)
+from backend.nivel3_dibujo.moneda import medir_imagen  # noqa: E402
 
-RAIZ = os.path.join(os.path.dirname(__file__), "..")
 CARPETA = os.path.join(RAIZ, "data", "fotos")
 
 

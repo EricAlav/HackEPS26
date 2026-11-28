@@ -11,14 +11,17 @@
 - [hecho] LIDER-1 Entorno (requirements.txt), `backend/contratos.py` con las entradas/salidas de cada nivel → modelos pydantic + firmas por nivel, stubs en `backend/nivelN_*/`, semáforo compartido y tests (`pytest`).
 - [ ] LIDER-2 Nivel 1: parser del código del flanco (tablas de índice de carga y velocidad, DOT → antigüedad) + tests
 - [ ] LIDER-3 `eval/run.py`: imágenes → JSON por elemento (formato: PENDIENTE de confirmar con RODI)
-- [ ] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 €
-- [ ] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`)
+- [en curso: VISION] VISION-1 Nivel 3: protocolo de foto + primera medida con moneda de 1 € → `medir_dibujo` implementado en `backend/nivel3_dibujo/` (rama `vision/nivel3-moneda`); tests sintéticos OK, falta probar con fotos reales
+- [en curso: VISION] VISION-2 Nivel 3: banco de pruebas (error medio contra `data/fotos/medidas.csv`) → `python -m backend.nivel3_dibujo.banco`
 - [ ] VISION-3 Nivel 2: OCR del flanco (comparar API de visión vs OCR local)
 - [ ] APP-1 Web móvil: captura guiada de los 4 neumáticos + subida al backend (HTTPS para la cámara)
 - [ ] APP-2 Nivel 5: extracción de fotogramas y detección de daños, comparada con las fichas `.txt`
 - [ ] LIDER-4 Nivel 4: informe para el cliente (HTML/PDF)
 
 ## Peticiones entre roles
+- VISION → APP: captura del nivel 3 = 3 fotos por neumático, EN ESTE ORDEN: interior, centro, exterior (se envían a `medir_dibujo` en ese orden). Texto guía: «Mete una moneda de 1 € de canto en la ranura, apoyada al fondo. Pon el móvil a la altura de la banda, de frente a la moneda, a un palmo». Si `MedidaDibujo.errores` no está vacío, pedir repetir la foto; `notas` se pueden mostrar como consejo.
+- VISION → todos: hacen falta fotos reales en `data/fotos/` (una moneda por foto, hecha como arriba) + `data/fotos/medidas.csv` con columnas `foto,zona,mm` (lectura del profundímetro en esa ranura). Sin esto no sabemos el error real del nivel 3.
+- VISION → LIDER: el README pone `py -3.12` pero en el portátil de VISION solo hay Python 3.11 (y CLAUDE.md dice 3.11+). Propongo `py -3 -m venv .venv`.
 
 ## Decisiones tomadas
 - 2026-11-28: Opción A (un Claude por portátil, coordinación por GitHub). Script de corrección en `eval/run.py`. Python 3.11 + FastAPI.
