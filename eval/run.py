@@ -131,7 +131,12 @@ def _ejecutar(nivel: int, id_: str, fn: Callable[[], Any]) -> ResultadoElemento:
         modelo = fn()
         datos = modelo.model_dump(mode="json")
         errores = datos.get("errores") or []
-        ok = bool(datos.get("valido", not errores)) and not errores
+        if nivel == 2:
+            # Nivel 2: cuenta la MEDIDA leída y validada por el parser del nivel 1. Que no se
+            # vea el DOT (suele estar grabado solo en un lado) no lo invalida: queda en `error`.
+            ok = bool((datos.get("codigo") or {}).get("valido"))
+        else:
+            ok = bool(datos.get("valido", not errores)) and not errores
         return ResultadoElemento(
             id=id_, nivel=nivel, ok=ok, resultado=datos, error="; ".join(errores) or None
         )
