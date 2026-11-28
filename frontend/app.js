@@ -40,11 +40,13 @@ const TEXTO_FOTO = {
   ...Object.fromEntries(Object.entries(RANURA).map(([tipo, ranura]) => [tipo, {
     titulo: `Moneda en la ranura ${ranura}`,
     corto: `dibujo ${ranura}`,
+    // Texto definitivo de VISION (Geiss). La última línea cambia si no hay plantilla en pantalla.
     pasos: [
       `Mete la moneda de 1 € de canto en la ranura <b>${ranura}</b>, hasta el fondo.`,
-      "Suéltala (o sujétala por un lado, nunca por arriba).",
-      "Móvil a la altura de la goma: encaja la moneda en el círculo.",
+      "Suéltala o sujétala por un lado (nunca por arriba).",
+      "Pon el móvil a la altura de la goma y encaja la moneda en el círculo.",
     ],
+    sinPlantilla: "Pon el móvil a la altura de la goma, de frente a la moneda. Después, toca la moneda en la foto.",
   }])),
 };
 
@@ -434,7 +436,9 @@ function vistaFoto(p) {
   const motivo = motivoRepetir(p.pos, p.foto);
   const t = TEXTO_FOTO[p.foto];
   const aviso = motivo ? `<div class="aviso">Repite esta foto: ${h(motivo)}</div>` : "";
-  const instrucciones = `<ol class="instrucciones">${t.pasos.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+  // Sin cámara integrada no hay círculo: la última línea dice qué hacer en su lugar.
+  const lineas = !camara.stream && t.sinPlantilla ? [...t.pasos.slice(0, -1), t.sinPlantilla] : t.pasos;
+  const instrucciones = `<ol class="instrucciones">${lineas.map((s) => `<li>${s}</li>`).join("")}</ol>`;
   if (camara.stream) {
     return `${cabeceraFoto(p)}${aviso}
       <ol class="instrucciones compactas">${t.pasos.map((s) => `<li>${s}</li>`).join("")}</ol>
