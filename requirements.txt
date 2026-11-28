@@ -7,5 +7,6 @@ opencv-python-headless
 numpy
 pillow
 anthropic
+google-genai
 pytest
 httpx
