@@ -35,7 +35,7 @@ data/      Datos de RODI (NO se suben al repo)
 Windows (PowerShell), Python 3.11+:
 
 ```powershell
-py -3.12 -m venv .venv
+py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env      # y poned vuestra API key
@@ -44,11 +44,19 @@ python -m pytest                 # tests
 
 Los contratos entre módulos (entradas/salidas de cada nivel) están en `backend/contratos.py`.
 
-Script de corrección:
+Script de corrección (niveles 1-3), devuelve un JSON por elemento:
 
-```bash
-python eval/run.py <carpeta_imagenes> > resultados.json
+```powershell
+python eval/run.py <carpeta> --nivel 1 --salida resultados.json
+python eval/run.py <carpeta> --nivel 3 --referencia moneda_1eur --salida resultados.json
+python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta>\nivel1, nivel2, nivel3
 ```
+
+- **Nivel 1:** cada línea de cada `.txt`/`.csv` es un elemento (`205/55 R16 91V;3423`, el DOT es opcional).
+- **Nivel 2:** cada imagen es un elemento (una foto del flanco).
+- **Nivel 3:** cada subcarpeta (1-3 fotos de la misma banda) es un elemento, o las imágenes sueltas agrupadas por prefijo (`neu01_1.jpg`, `neu01_2.jpg` → `neu01`). La zona sale del nombre: `neu01_interior.jpg`, `neu01_centro.jpg`, `neu01_exterior.jpg` (o `_1`, `_2`, `_3`). Se envían en orden interior, centro, exterior, y si falta una zona su hueco queda vacío.
+- En PowerShell usad `--salida` en vez de `> fichero`, porque PowerShell 5.1 guarda la redirección en UTF-16.
+- Formato de salida **provisional**: lista de `{id, nivel, ok, resultado, error}`. Está pendiente de confirmar con RODI y se cambia en `a_salida()` de `eval/run.py`.
 
 _(Completar a medida que avancemos.)_
 
