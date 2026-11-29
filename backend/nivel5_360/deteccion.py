@@ -30,7 +30,8 @@ class DanoVideo(BaseModel):
     zona_id: ZonaCoche = Field(description="Zona del coche de la lista cerrada. Izquierda/derecha del coche, como sentado al volante")
     zona: str = Field(description='Zona en castellano, como en una ficha de taller: "Paragolpes trasero, esquina derecha"')
     descripcion: str = Field(description='Qué se ve: "Rayada vertical debajo de la maneta"')
-    seguridad: Seguridad = Field(description="Certeza de que es un daño real: Alta = seguro … Baja = dudoso (puede ser reflejo o suciedad)")
+    seguridad: Seguridad = Field(description="Certeza de que la marca que se ve es un daño real: Alta = se ve claramente … "
+                                             "Baja = hay una marca, pero poco clara. Si solo es un reflejo o suciedad, no es un daño: no lo apuntes")
     inicio_s: float = Field(description="Segundo del vídeo en que empieza a verse")
     fin_s: float = Field(description="Segundo en que deja de verse")
     mejor_s: float = Field(description="Segundo en que se ve mejor (para sacar la foto)")
@@ -40,6 +41,8 @@ class DanoVideo(BaseModel):
 class LecturaVideo(BaseModel):
     vehiculo: str | None = Field(None, description='Marca, modelo y color si se reconocen: "Renault Clio V (azul)"')
     matricula: str | None = Field(None, description="Matrícula si se lee con seguridad; si no, null")
+    orientacion: str | None = Field(None, description='Cómo sabes qué lado es el izquierdo y cuál el derecho DEL COCHE: '
+                                    '"el volante se ve por la ventanilla del lateral grabado en 0:10-0:18, así que ese es el izquierdo"')
     recorrido: list[str] = Field(default_factory=list, description='Orden en que se graba: ["trasera", "lateral izquierdo", "frontal", "lateral derecho"]')
     desperfectos: list[DanoVideo] = Field(default_factory=list)
     notas: list[str] = Field(default_factory=list, description="Condiciones (luz, suciedad, reflejos, zonas tapadas) y qué conviene confirmar a simple vista")
@@ -54,6 +57,14 @@ amarillentos, pintura quemada o desconchada, llantas rascadas.
 Reglas:
 - Primero averigua la orientación: qué es la parte delantera y trasera y, con eso, el lado
   izquierdo y derecho DEL COCHE (como sentado al volante), aunque la cámara empiece por cualquier sitio.
+  Pistas, por orden de fiabilidad (escríbelas en «orientacion» ANTES de apuntar daños):
+  1. Coches españoles: el VOLANTE está en el lado IZQUIERDO. El lateral por cuya ventanilla
+     delantera se ve el volante es el lateral IZQUIERDO del coche.
+  2. Si miras el coche DE FRENTE (ves los faros), su lado izquierdo queda a TU DERECHA en la imagen.
+     Si lo miras DESDE ATRÁS (ves los pilotos), su lado izquierdo queda a TU IZQUIERDA.
+  3. Sigue el recorrido de la cámara: al pasar del frontal a un lateral, ese lateral es el que
+     estaba en el borde de la imagen hacia el que gira la cámara.
+  Si las pistas se contradicen, manda el volante. Usa esa orientación para TODAS las zonas.
 - Recorre el coche zona a zona (paragolpes, aletas, puertas, estribos, retrovisores, faros y pilotos,
   capó, techo, portón, cristales, cada llanta) y mira cada una con atención, sobre todo las esquinas
   de los paragolpes, los bajos de las puertas y los bordes de las llantas, que es donde más golpes hay.
@@ -61,12 +72,17 @@ Reglas:
 - Apunta un daño solo donde lo VES en el vídeo. No lo copies a otras zonas por simetría (p. ej. no
   pongas «llanta rascada» en las cuatro ruedas si solo ves una).
 - Tiempos en segundos desde el inicio del vídeo. caja: dónde está el daño en el fotograma de mejor_s.
-- seguridad = lo seguro que estás de que es un daño real. Con poca luz, coche mojado o sucio, reflejos:
-  NO devuelvas la lista vacía por eso. Apunta los puntos sospechosos (marcas, cambios de reflejo,
-  puntos claros, bordes irregulares) con seguridad Baja o Media-baja y explica la duda. Es mucho peor
-  no ver un daño que apuntar uno dudoso: el taller lo confirma a simple vista después.
-- Un coche usado casi siempre tiene algo (picotazos en el frontal, roces en las esquinas de los
-  paragolpes, marcas en las llantas). Si no encuentras nada, vuelve a mirar esas zonas.
+- Apunta SOLO marcas concretas que se ven en la imagen: una raya, un roce con la pintura levantada, una
+  abolladura que deforma el reflejo, una grieta, una pieza que falta o está rota. La caja debe rodear esa
+  marca, no la pieza entera. Si para describirlo tienes que escribir «posible», «compatible con»,
+  «podría ser» o «puntos claros dispersos», y no ves una marca clara, NO lo apuntes: déjalo en notas.
+- NO son daños: suciedad, polvo, gotas o barro; reflejos, brillos y contraluces; líneas y pliegues del
+  diseño de la carrocería; el desgaste normal del neumático (la goma no es carrocería; la LLANTA sí).
+- Un coche puede estar perfecto: si no ves daños claros, devuelve la lista vacía (es una respuesta correcta).
+  Inventar un daño es tan grave como no ver uno: el cliente firma esta ficha.
+- seguridad = lo seguro que estás de que la marca que ves es un daño real (no un reflejo ni suciedad):
+  Alta = se ve claramente; Media = se ve, pero la luz o el ángulo no dejan confirmarlo del todo;
+  Baja = hay una marca, pero es poco clara. Por debajo de eso, no lo apuntes.
 - No inventes daños en zonas que no se ven; anota en notas las zonas tapadas o mal iluminadas.
 - Escribe en castellano."""
 

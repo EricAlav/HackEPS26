@@ -175,15 +175,17 @@
     const pc = (m) => Math.min(100, (m / HORIZONTE) * 100);
     const texto = p.legal.meses < 1
       ? `<b class="ex-rojo">Ya está en el límite legal</b>`
-      : p.cambiar.meses < 1
+      : r.mm < CAMBIAR_MM
         ? `Cambiar ya · límite legal en <b>${fmtMeses(p.legal.meses)}</b> (${fmtKm(p.legal.km)})`
+        : p.cambiar.meses < 1
+          ? `Llega a 3 mm en <b>menos de 1 mes</b> · límite legal en ${fmtMeses(p.legal.meses)}`
         : `Cambiar en <b>${fmtMeses(p.cambiar.meses)}</b> (${fmtKm(p.cambiar.km)}) · límite legal en ${fmtMeses(p.legal.meses)}`;
     return `<div class="ex-sim-fila">
       <b>${h(corto(r.pos))} <small>${mm(r.mm)} mm</small></b>
       <div class="ex-linea" role="img" aria-label="${h(nombre(r.pos))}: ${texto.replace(/<[^>]+>/g, "")}">
         <i class="ex-tramo ok" style="width:${pc(p.cambiar.meses)}%"></i>
-        <i class="ex-tramo ambar" style="width:${Math.max(0, pc(p.legal.meses) - pc(p.cambiar.meses))}%"></i>
-        <i class="ex-tramo rojo" style="width:${100 - pc(p.legal.meses)}%"></i>
+        <i class="ex-tramo rojo" style="width:${Math.max(0, pc(p.legal.meses) - pc(p.cambiar.meses))}%"></i>
+        <i class="ex-tramo ilegal" style="width:${100 - pc(p.legal.meses)}%"></i>
       </div>
       <span class="ex-sim-txt">${texto}</span>
     </div>`;
@@ -203,7 +205,7 @@
           <input type="range" id="ex-base-in" min="0.5" max="1.6" step="0.05" value="${sim.ritmo}"></label>
       </details>
       <div id="ex-sim-filas">${rs.map(filaSimulador).join("")}</div>
-      <div class="ex-leyenda"><span><i class="ok"></i>bien</span><span><i class="ambar"></i>cambiar (&lt; 3 mm)</span><span><i class="rojo"></i>ilegal (&lt; 1,6 mm)</span><span class="ex-tenue">barra = próximos 3 años</span></div>
+      <div class="ex-leyenda"><span><i class="ok"></i>bien</span><span><i class="rojo"></i>cambiar (&lt; 3 mm)</span><span><i class="ilegal"></i>ilegal (&lt; 1,6 mm)</span><span class="ex-tenue">barra = próximos 3 años</span></div>
       <p class="ex-tenue">Estimación orientativa a partir de los mm medidos hoy y un ritmo de desgaste típico que puedes ajustar. No es una medida.</p>
     </section>`;
   }
@@ -357,7 +359,7 @@
   // ------------------------------------------------------------ montaje
   function pantallaFinal() {
     const paso = $app.querySelector(".paso")?.textContent || "";
-    return /^(Informe|Resultado)/.test(paso.trim());
+    return /^(Informe|Resultado|Revisión)/.test(paso.trim()); // Revisión = pantalla del coche (modo vehículo)
   }
 
   function montar() {

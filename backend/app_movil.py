@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -30,12 +31,14 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.contratos import (
+    Desperfecto,
     EntradaInforme,
+    FichaEntrada,
     InformeCliente,
     LecturaFlanco,
     MedidaDibujo,
@@ -44,10 +47,16 @@ from backend.contratos import (
     Posicion,
     Referencia,
     estado_por_profundidad,
+    Seguridad,
+    ZonaCoche,
 )
 from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
 from backend.nivel4_informe import generar_informe
+from backend.nivel5_360 import analizar_video, es_posible, ya_analizado
+from backend.nivel5_360.comparar import ComparacionDano, comparar_salida
+from backend.nivel5_360.ficha_txt import ficha_a_txt
+from backend.nivel5_360.zonas import NOMBRE_ZONA
 try:  # umbral de fiabilidad del nivel 3: LIDER lo va a mover a contratos.py
     from backend.contratos import CONFIANZA_MIN_DIBUJO as CONFIANZA_MIN  # type: ignore[attr-defined]
 except ImportError:
@@ -101,7 +110,8 @@ class AnalisisNeumatico(BaseModel):
     repetir: dict[TipoFoto, str] = Field(default_factory=dict)
 
 
-Modo = Literal["vehiculo", "neumatico"]  # revisión completa o un solo neumático (stand / rueda suelta)
+# revisión completa, un solo neumático (stand / rueda suelta) o solo la carrocería (vídeo 360°, nivel 5)
+Modo = Literal["vehiculo", "neumatico", "carroceria"]
 
 
 class NuevaInspeccion(BaseModel):
@@ -124,9 +134,27 @@ class Inspeccion(BaseModel):
     versiones: dict[str, int] = Field(default_factory=dict)
     analisis: dict[Posicion, AnalisisNeumatico] = Field(default_factory=dict)
     video: str | None = None
+    # Nivel 5: ficha de entrada (daños de carrocería) sacada del vídeo 360°, en segundo plano.
+    ficha: FichaEntrada | None = None
+    ficha_estado: Literal["sin_video", "analizando", "listo"] = "sin_video"
+    version_video: int = 0  # sube al repetir el vídeo: descarta análisis obsoletos
+    # Revisión del recepcionista sobre la ficha de la IA: estado de cada daño (clave = num) y
+    # daños que ha añadido a mano (la IA se los ha dejado).
+    revision_danos: dict[str, Literal["confirmado", "descartado"]] = Field(default_factory=dict)
+    danos_manuales: list[Desperfecto] = Field(default_factory=list)
+    # Extra del nivel 5: vídeo a la SALIDA del taller, para ver qué daños son nuevos.
+    video_salida: str | None = None
+    ficha_salida: FichaEntrada | None = None
+    ficha_salida_estado: Literal["sin_video", "analizando", "listo"] = "sin_video"
+    version_video_salida: int = 0
+    # Aviso mientras se reintenta solo (Gemini saturado): avisos_n5["entrada" | "salida"]
+    avisos_n5: dict[str, str] = Field(default_factory=dict)
 
     def posiciones(self) -> list[Posicion]:
-        """Ruedas que entran en esta revisión (modo neumático: una sola, se guarda como DI)."""
+        """Ruedas que entran en esta revisión (modo neumático: una sola, se guarda como DI;
+        modo carrocería: ninguna, solo el vídeo)."""
+        if self.modo == "carroceria":
+            return []
         return [Posicion.DI] if self.modo == "neumatico" else ORDEN_RECORRIDO
 
     def faltan(self) -> list[str]:
@@ -137,11 +165,33 @@ class Inspeccion(BaseModel):
             for tipo in TipoFoto
             if tipo not in self.fotos.get(pos, {})
         ]
-        necesita_video = self.modo == "vehiculo" and not self.video
+        necesita_video = self.modo in ("vehiculo", "carroceria") and not self.video
         return res + (["video"] if necesita_video else [])
 
     def analizando(self) -> bool:
-        return any("analizando" in (a.flanco_estado, a.dibujo_estado) for a in self.analisis.values())
+        return "analizando" in (self.ficha_estado, self.ficha_salida_estado) or any(
+            "analizando" in (a.flanco_estado, a.dibujo_estado) for a in self.analisis.values()
+        )
+
+    def fotogramas(self) -> set[str]:
+        """Fotos de los daños del nivel 5 (junto al vídeo, servidas como las demás)."""
+        fichas = [f for f in (self.ficha, self.ficha_salida) if f]
+        return {d.fotograma for f in fichas for d in f.desperfectos if d.fotograma}
+
+    def danos_entrada(self) -> list[Desperfecto]:
+        """Daños de ENTRADA tras la revisión: los de la IA sin los descartados + los añadidos a mano
+        (numerados a continuación, como en la app y el PDF)."""
+        todos = self.ficha.desperfectos if self.ficha else []
+        ia = [d for d in todos if self.revision_danos.get(str(d.num)) == "confirmado"
+              or (self.revision_danos.get(str(d.num)) != "descartado" and not es_posible(d))]
+        base = max((d.num for d in todos), default=0)
+        return ia + [d.model_copy(update={"num": base + i}) for i, d in enumerate(self.danos_manuales, 1)]
+
+    def comparacion(self) -> list[ComparacionDano]:
+        if not (self.ficha_salida and self.ficha_salida_estado == "listo" and not self.ficha_salida.errores):
+            return []
+        salida = [d for d in self.ficha_salida.desperfectos if not es_posible(d)]
+        return comparar_salida(self.danos_entrada(), salida)
 
 
 class NeumaticoRevision(BaseModel):
@@ -162,6 +212,15 @@ class Informe(BaseModel):
     neumaticos: list[NeumaticoRevision]
     cliente: InformeCliente | None  # nivel 4
     video: str | None  # URL del vídeo
+    ficha: FichaEntrada | None = None  # nivel 5 (daños de carrocería)
+    ficha_estado: str = "sin_video"
+    revision_danos: dict[str, str] = Field(default_factory=dict)
+    danos_manuales: list[Desperfecto] = Field(default_factory=list)
+    video_salida: str | None = None  # URL del vídeo de salida (extra)
+    ficha_salida: FichaEntrada | None = None
+    ficha_salida_estado: str = "sin_video"
+    comparacion: list[ComparacionDano] = Field(default_factory=list)
+    avisos_n5: dict[str, str] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------
@@ -392,6 +451,67 @@ def _extras(id_: str, pos: Posicion, tipo: TipoFoto) -> list[Path]:
     """Fotos extra de la ráfaga de una banda (nivel 3): <pos>_<tipo>_r<N>.jpg, junto a la principal."""
     return sorted(_dir_inspeccion(id_).glob(f"{pos.value}_{tipo.value}_r*.jpg"))
 
+# Campos de la inspección para el vídeo de entrada y el de salida (extra): (vídeo, ficha, estado, versión)
+CAMPOS_VIDEO = {False: ("video", "ficha", "ficha_estado", "version_video"),
+                True: ("video_salida", "ficha_salida", "ficha_salida_estado", "version_video_salida")}
+
+
+# Si Gemini está saturado (503/504, no responde a tiempo), se reintenta SOLO, sin que el recepcionista
+# tenga que pulsar nada. No se reintenta si falta la clave, si se ha gastado la cuota o si el vídeo
+# no se puede leer: ahí reintentar no sirve (y la cuota no se toca: un 503 no gasta petición).
+ESPERAS_REINTENTO_S = (45, 90, 180)
+_TRANSITORIO = re.compile(r"503|504|saturad|no ha respondido|deadline|unavailable|timeout|tiempo", re.I)
+_DEFINITIVO = re.compile(r"GEMINI_API_KEY|clave|cuota|429|no se puede leer|no existe", re.I)
+
+
+def error_transitorio(ficha: FichaEntrada) -> bool:
+    texto = " ".join(ficha.errores)
+    return bool(ficha.errores) and bool(_TRANSITORIO.search(texto)) and not _DEFINITIVO.search(texto)
+
+
+def _programar_reintento(id_: str, salida: bool, intento: int, version: int, espera_s: float) -> None:
+    t = threading.Timer(espera_s, analizar_ficha, args=(id_, salida, intento, version))
+    t.daemon = True
+    t.start()
+
+
+def analizar_ficha(id_: str, salida: bool = False, intento: int = 0, version_esperada: int | None = None) -> None:
+    """Nivel 5 en segundo plano: vídeo 360° → FichaEntrada (con la foto de cada daño)."""
+    c_video, c_ficha, c_estado, c_version = CAMPOS_VIDEO[salida]
+    cual = "salida" if salida else "entrada"
+    with _candado(id_):
+        insp = cargar(id_)
+        nombre, version = getattr(insp, c_video), getattr(insp, c_version)
+    if not nombre or (version_esperada is not None and version != version_esperada):
+        return  # sin vídeo, o lo han cambiado desde que se programó el reintento
+    try:
+        ficha = analizar_video(_dir_inspeccion(id_) / nombre)
+    except Exception as e:  # el contrato dice que no lanza, pero la app no debe caerse
+        log.exception("analizar_video ha fallado")
+        ficha = FichaEntrada(errores=[f"error interno del nivel 5: {type(e).__name__}"])
+    with _candado(id_):
+        insp = cargar(id_)
+        if getattr(insp, c_version) != version:
+            return  # han repetido el vídeo mientras se analizaba
+        if error_transitorio(ficha) and intento < len(ESPERAS_REINTENTO_S):
+            espera = ESPERAS_REINTENTO_S[intento]
+            insp.avisos_n5[cual] = (f"El servicio que analiza el vídeo está saturado: se reintenta solo en "
+                                    f"{espera} s (intento {intento + 1} de {len(ESPERAS_REINTENTO_S)}).")
+            guardar(insp)  # sigue "analizando"
+            _programar_reintento(id_, salida, intento + 1, version, espera)
+            return
+        insp.avisos_n5.pop(cual, None)
+        setattr(insp, c_ficha, ficha)
+        setattr(insp, c_estado, "listo")
+        guardar(insp)
+
+
+def _borrar_fotogramas(insp: Inspeccion, salida: bool = False) -> None:
+    ficha = insp.ficha_salida if salida else insp.ficha
+    for d in (ficha.desperfectos if ficha else []):
+        if d.fotograma:
+            (_dir_inspeccion(insp.id) / d.fotograma).unlink(missing_ok=True)
+
 
 def comprobar_banda(imagen: bytes, pista: PistaMoneda | None = None, extras: list[bytes] | None = None) -> str | None:
     """Comprobación rápida de una foto de banda (o ráfaga) (VISION). Devuelve el motivo para repetirla o None."""
@@ -513,28 +633,192 @@ def subir_foto(
     return insp
 
 
-@router.post("/inspecciones/{id_}/video", response_model=Inspeccion)
-def subir_video(id_: str, video: UploadFile = File(...)) -> Inspeccion:
+def _recibir_video(id_: str, video: UploadFile, tareas: BackgroundTasks, salida: bool) -> Inspeccion:
     cargar(id_)
     if not (video.content_type or "").startswith("video/"):
         raise HTTPException(415, "Se esperaba un vídeo")
-    nombre = f"video360{_extension(video, '.mp4')}"
+    nombre = f"video360{'_salida' if salida else ''}{_extension(video, '.mp4')}"
     _guardar_subida(video, _dir_inspeccion(id_) / nombre, MAX_VIDEO)
+    return _registrar_video(id_, nombre, tareas, salida)
+
+
+def _registrar_video(id_: str, nombre: str, tareas: BackgroundTasks, salida: bool) -> Inspeccion:
+    """El vídeo `nombre` ya está en la carpeta de la revisión: se apunta y se lanza el análisis."""
+    c_video, c_ficha, c_estado, c_version = CAMPOS_VIDEO[salida]
     with _candado(id_):
         insp = cargar(id_)
-        if insp.video and insp.video != nombre:
-            (_dir_inspeccion(id_) / insp.video).unlink(missing_ok=True)
-        insp.video = nombre
+        anterior = getattr(insp, c_video)
+        if anterior and anterior != nombre:
+            (_dir_inspeccion(id_) / anterior).unlink(missing_ok=True)
+        setattr(insp, c_video, nombre)
+        _borrar_fotogramas(insp, salida)
+        setattr(insp, c_ficha, None)
+        setattr(insp, c_estado, "analizando")
+        setattr(insp, c_version, getattr(insp, c_version) + 1)
+        if not salida:
+            insp.revision_danos = {}  # ficha nueva: los números de daño cambian
+        insp.avisos_n5.pop("salida" if salida else "entrada", None)
+        guardar(insp)
+    tareas.add_task(analizar_ficha, id_, salida)
+    return insp
+
+
+# --- Vídeos de ejemplo (los de RODI, en data/videos-360/, nunca en git): para la demo sin coche ---
+_NOMBRE_EJEMPLO = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def carpeta_ejemplos() -> Path:
+    return Path(os.environ.get("RODI_VIDEOS_EJEMPLO", RAIZ / "data" / "videos-360"))
+
+
+class VideoEjemplo(BaseModel):
+    nombre: str
+    analizado: bool  # ya está en la caché: sale al instante y sin gastar cuota
+
+
+class UsarEjemplo(BaseModel):
+    nombre: str
+    salida: bool = False
+
+
+def _ejemplos() -> dict[str, Path]:
+    c = carpeta_ejemplos()
+    if not c.is_dir():
+        return {}
+    return {p.stem: p for p in sorted(c.glob("*.mp4")) if _NOMBRE_EJEMPLO.match(p.stem)}
+
+
+@router.get("/videos-ejemplo", response_model=list[VideoEjemplo])
+def videos_ejemplo() -> list[VideoEjemplo]:
+    return [VideoEjemplo(nombre=n, analizado=ya_analizado(p)) for n, p in _ejemplos().items()]
+
+
+@router.post("/inspecciones/{id_}/video-ejemplo", response_model=Inspeccion)
+def usar_video_ejemplo(id_: str, datos: UsarEjemplo, tareas: BackgroundTasks) -> Inspeccion:
+    cargar(id_)
+    origen = _ejemplos().get(datos.nombre)
+    if origen is None:
+        raise HTTPException(404, "Ese vídeo de ejemplo no existe")
+    nombre = f"video360{'_salida' if datos.salida else ''}.mp4"
+    shutil.copyfile(origen, _dir_inspeccion(id_) / nombre)
+    return _registrar_video(id_, nombre, tareas, datos.salida)
+
+
+def _reanalizar(id_: str, tareas: BackgroundTasks, salida: bool) -> Inspeccion:
+    c_video, _, c_estado, c_version = CAMPOS_VIDEO[salida]
+    with _candado(id_):
+        insp = cargar(id_)
+        if not getattr(insp, c_video):
+            raise HTTPException(409, "Esta revisión no tiene ese vídeo")
+        if getattr(insp, c_estado) == "analizando":
+            return insp
+        setattr(insp, c_estado, "analizando")
+        setattr(insp, c_version, getattr(insp, c_version) + 1)
+        if not salida:
+            insp.revision_danos = {}
+        guardar(insp)
+    tareas.add_task(analizar_ficha, id_, salida)
+    return insp
+
+
+@router.post("/inspecciones/{id_}/video", response_model=Inspeccion)
+def subir_video(id_: str, tareas: BackgroundTasks, video: UploadFile = File(...)) -> Inspeccion:
+    return _recibir_video(id_, video, tareas, salida=False)
+
+
+@router.post("/inspecciones/{id_}/video/analizar", response_model=Inspeccion)
+def reanalizar_video(id_: str, tareas: BackgroundTasks) -> Inspeccion:
+    """Vuelve a buscar daños en el vídeo (p. ej. tras poner la clave de la API o si falló la red)."""
+    return _reanalizar(id_, tareas, salida=False)
+
+
+@router.post("/inspecciones/{id_}/video-salida", response_model=Inspeccion)
+def subir_video_salida(id_: str, tareas: BackgroundTasks, video: UploadFile = File(...)) -> Inspeccion:
+    """Extra: vídeo a la SALIDA del taller. Se analiza igual y se compara con la entrada."""
+    return _recibir_video(id_, video, tareas, salida=True)
+
+
+@router.post("/inspecciones/{id_}/video-salida/analizar", response_model=Inspeccion)
+def reanalizar_video_salida(id_: str, tareas: BackgroundTasks) -> Inspeccion:
+    return _reanalizar(id_, tareas, salida=True)
+
+
+# --- Revisión del recepcionista: confirmar / descartar daños de la IA y añadir los que falten ---
+class CambioRevision(BaseModel):
+    estado: Literal["confirmado", "descartado", "pendiente"]
+
+
+class NuevoDano(BaseModel):
+    zona_id: ZonaCoche
+    descripcion: str = Field(min_length=1, max_length=200)
+
+
+@router.put("/inspecciones/{id_}/ficha/revision/{num}", response_model=Inspeccion)
+def revisar_dano(id_: str, num: int, cambio: CambioRevision) -> Inspeccion:
+    with _candado(id_):
+        insp = cargar(id_)
+        if not insp.ficha or all(d.num != num for d in insp.ficha.desperfectos):
+            raise HTTPException(404, "Ese daño no está en la ficha")
+        if cambio.estado == "pendiente":
+            insp.revision_danos.pop(str(num), None)
+        else:
+            insp.revision_danos[str(num)] = cambio.estado
         guardar(insp)
     return insp
+
+
+@router.post("/inspecciones/{id_}/ficha/manuales", response_model=Inspeccion, status_code=201)
+def anadir_dano(id_: str, nuevo: NuevoDano) -> Inspeccion:
+    with _candado(id_):
+        insp = cargar(id_)
+        if len(insp.danos_manuales) >= 40:
+            raise HTTPException(409, "Demasiados daños añadidos a mano")
+        insp.danos_manuales.append(Desperfecto(
+            num=len(insp.danos_manuales) + 1, zona=NOMBRE_ZONA.get(nuevo.zona_id, nuevo.zona_id.value),
+            descripcion=nuevo.descripcion.strip(), seguridad=Seguridad.ALTA, zona_id=nuevo.zona_id))
+        guardar(insp)
+    return insp
+
+
+@router.delete("/inspecciones/{id_}/ficha/manuales/{indice}", response_model=Inspeccion)
+def quitar_dano(id_: str, indice: int) -> Inspeccion:
+    """Quita el daño añadido a mano nº `indice` (1, 2..., en el orden en que se añadieron)."""
+    with _candado(id_):
+        insp = cargar(id_)
+        if not 1 <= indice <= len(insp.danos_manuales):
+            raise HTTPException(404, "Ese daño no existe")
+        del insp.danos_manuales[indice - 1]
+        insp.danos_manuales = [d.model_copy(update={"num": i}) for i, d in enumerate(insp.danos_manuales, 1)]
+        guardar(insp)
+    return insp
+
+
+_NOTA_INTERNA = re.compile(r"^(Analizado con|Ficha de un análisis anterior)")
+
+
+@router.get("/inspecciones/{id_}/ficha.txt", response_class=PlainTextResponse)
+def ficha_txt(id_: str) -> PlainTextResponse:
+    """Ficha de entrada (ya revisada) en el MISMO formato que las fichas anotadas de RODI."""
+    insp = cargar(id_)
+    if not insp.ficha or insp.ficha.errores:
+        raise HTTPException(409, "Esta revisión aún no tiene ficha de daños")
+    ficha = insp.ficha.model_copy(update={
+        "desperfectos": insp.danos_entrada(),
+        "matricula": insp.ficha.matricula or insp.matricula or None,
+        "notas": [n for n in insp.ficha.notas if not _NOTA_INTERNA.match(n)]
+                 + [f"{len(insp.danos_manuales)} daño(s) añadido(s) en recepción."] * bool(insp.danos_manuales),
+    })
+    nombre = re.sub(r"[^A-Za-z0-9]+", "_", insp.matricula or "ficha").strip("_") or "ficha"
+    return PlainTextResponse(ficha_a_txt(ficha, insp.video), headers={
+        "Content-Disposition": f'attachment; filename="ficha_entrada_{nombre}.txt"'})
 
 
 @router.get("/inspecciones/{id_}/archivos/{nombre}")
 def ver_archivo(id_: str, nombre: str):
     insp = cargar(id_)
     validos = {n for por_tipo in insp.fotos.values() for n in por_tipo.values()}
-    if insp.video:
-        validos.add(insp.video)
+    validos |= {v for v in (insp.video, insp.video_salida) if v}
+    validos |= insp.fotogramas()
     if nombre not in validos:  # solo archivos registrados: nada de rutas arbitrarias
         raise HTTPException(404, "Archivo no encontrado")
     return FileResponse(_dir_inspeccion(id_) / nombre)
@@ -763,7 +1047,7 @@ def informe(id_: str) -> Informe:
         ],
     )
     try:
-        cliente = generar_informe(entrada)
+        cliente = generar_informe(entrada) if neumaticos else None  # sin ruedas, no hay informe de neumáticos
     except Exception:
         log.exception("generar_informe ha fallado")
         cliente = None
@@ -778,6 +1062,15 @@ def informe(id_: str) -> Informe:
         neumaticos=neumaticos,
         cliente=cliente,
         video=_url(id_, insp.video) if insp.video else None,
+        ficha=insp.ficha,
+        ficha_estado=insp.ficha_estado,
+        revision_danos=insp.revision_danos,
+        danos_manuales=insp.danos_manuales,
+        video_salida=_url(id_, insp.video_salida) if insp.video_salida else None,
+        ficha_salida=insp.ficha_salida,
+        ficha_salida_estado=insp.ficha_salida_estado,
+        comparacion=insp.comparacion(),
+        avisos_n5=insp.avisos_n5,
     )
 
 

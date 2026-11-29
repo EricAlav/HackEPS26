@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend import app_movil
-from backend.contratos import CodigoNeumatico, Estado, LecturaFlanco, MedidaDibujo, PistaMoneda
+from backend.contratos import (
+    CodigoNeumatico, Desperfecto, Estado, FichaEntrada, LecturaFlanco, MedidaDibujo, PistaMoneda, Seguridad, ZonaCoche,
+)
 
 BANDAS = ["banda_interior", "banda_centro", "banda_exterior"]
 POSICIONES = ["DI", "TI", "TD", "DD"]
@@ -44,6 +46,13 @@ def niveles(monkeypatch):
     monkeypatch.setattr(app_movil, "leer_flanco", leer_flanco)
     monkeypatch.setattr(app_movil, "medir_dibujo", medir_dibujo)
     monkeypatch.setattr(app_movil, "comprobar_foto_banda", lambda imagen, pista=None: [])  # foto buena
+    llamadas["video"] = 0
+
+    def analizar_video(ruta):
+        llamadas["video"] += 1
+        return FichaEntrada(notas=["sin daños"])
+
+    monkeypatch.setattr(app_movil, "analizar_video", analizar_video)
     return llamadas
 
 
@@ -366,3 +375,171 @@ def test_ids_y_archivos_no_validos(cliente):
 def test_frontend_se_sirve(cliente):
     r = cliente.get("/")
     assert r.status_code == 200 and "Rodi Vision" in r.text
+
+
+def test_video_se_analiza_y_la_ficha_llega_con_sus_fotos(cliente, monkeypatch):
+    def analizar_video(ruta):
+        (ruta.parent / "n5_video360_01.jpg").write_bytes(jpeg())  # la foto del daño, junto al vídeo
+        return FichaEntrada(vehiculo="Seat Ibiza (rojo)", desperfectos=[Desperfecto(
+            num=1, zona="Paragolpes delantero, esquina izquierda", descripcion="Rayada",
+            seguridad=Seguridad.ALTA, tiempos=[(3.0, 5.0)], zona_id=ZonaCoche.paragolpes_del_izq,
+            fotograma="n5_video360_01.jpg")])
+
+    monkeypatch.setattr(app_movil, "analizar_video", analizar_video)
+    id_ = crear(cliente)
+    r = cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"\x00" * 100, "video/mp4")})
+    assert r.json()["ficha_estado"] == "analizando"  # responde antes de analizar
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()  # TestClient ya ha corrido la tarea
+    assert insp["ficha_estado"] == "listo"
+    assert insp["ficha"]["desperfectos"][0]["zona_id"] == "paragolpes_del_izq"
+    assert cliente.get(f"/api/inspecciones/{id_}/archivos/n5_video360_01.jpg").status_code == 200
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["ficha"]["vehiculo"] == "Seat Ibiza (rojo)" and inf["ficha_estado"] == "listo"
+
+
+def test_reanalizar_video(cliente, niveles):
+    id_ = crear(cliente)
+    assert cliente.post(f"/api/inspecciones/{id_}/video/analizar").status_code == 409  # sin vídeo
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"\x00" * 100, "video/mp4")})
+    r = cliente.post(f"/api/inspecciones/{id_}/video/analizar")
+    assert r.status_code == 200 and niveles["video"] == 2
+
+
+def test_error_del_nivel_5_no_rompe_la_revision(cliente, monkeypatch):
+    def falla(ruta):
+        raise RuntimeError("sin red")
+
+    monkeypatch.setattr(app_movil, "analizar_video", falla)
+    id_ = crear(cliente)
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"\x00" * 100, "video/mp4")})
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["ficha_estado"] == "listo" and insp["ficha"]["errores"]
+
+
+def test_modo_carroceria_solo_pide_el_video(cliente, niveles):
+    r = cliente.post("/api/inspecciones", json={"matricula": "", "modo": "carroceria"})
+    id_ = r.json()["id"]
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["faltan"] == ["video"] and inf["neumaticos"] == [] and inf["cliente"] is None
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    assert inf["completa"] and inf["ficha_estado"] == "listo" and niveles["video"] == 1
+
+
+def _ficha(*zonas):
+    return FichaEntrada(desperfectos=[
+        Desperfecto(num=i, zona=z.value, descripcion="daño", seguridad=Seguridad.MEDIA, tiempos=[(1.0, 2.0)], zona_id=z)
+        for i, z in enumerate(zonas, 1)])
+
+
+def test_recepcionista_confirma_descarta_y_anade(cliente, monkeypatch):
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: _ficha(ZonaCoche.capo, ZonaCoche.techo))
+    id_ = crear(cliente)
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+    base = f"/api/inspecciones/{id_}/ficha"
+    assert cliente.put(f"{base}/revision/1", json={"estado": "confirmado"}).json()["revision_danos"] == {"1": "confirmado"}
+    assert cliente.put(f"{base}/revision/2", json={"estado": "descartado"}).status_code == 200
+    assert cliente.put(f"{base}/revision/9", json={"estado": "confirmado"}).status_code == 404
+    r = cliente.post(f"{base}/manuales", json={"zona_id": "puerta_del_der", "descripcion": "Rayada larga"})
+    assert r.status_code == 201
+    manual = r.json()["danos_manuales"][0]
+    assert manual["zona"] == "Puerta delantera derecha" and manual["seguridad"] == "Alta"
+    assert cliente.post(f"{base}/manuales", json={"zona_id": "no_existe", "descripcion": "x"}).status_code == 422
+    insp = app_movil.cargar(id_)
+    assert [d.num for d in insp.danos_entrada()] == [1, 3]  # el 2 descartado; el manual va detrás
+    # Volver a "pendiente" quita la marca; quitar el manual lo borra
+    cliente.put(f"{base}/revision/1", json={"estado": "pendiente"})
+    assert cliente.delete(f"{base}/manuales/1").json()["danos_manuales"] == []
+    assert app_movil.cargar(id_).revision_danos == {"2": "descartado"}
+
+
+def test_video_de_salida_marca_los_danos_nuevos(cliente, monkeypatch):
+    fichas = iter([_ficha(ZonaCoche.capo), _ficha(ZonaCoche.capo, ZonaCoche.puerta_tras_izq, ZonaCoche.faro_izq)])
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: next(fichas))
+    id_ = crear(cliente)
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("e.mp4", b"e" * 100, "video/mp4")})
+    r = cliente.post(f"/api/inspecciones/{id_}/video-salida", files={"video": ("s.mp4", b"s" * 100, "video/mp4")})
+    assert r.json()["ficha_salida_estado"] == "analizando"
+    inf = cliente.get(f"/api/inspecciones/{id_}/informe").json()
+    estados = {c["num_salida"]: c["estado"] for c in inf["comparacion"]}
+    assert estados == {1: "ya_estaba", 2: "nuevo", 3: "revisar"}  # faro izq: vecino del capó (delante)
+    assert cliente.get(f"/api/inspecciones/{id_}/archivos/video360_salida.mp4").status_code == 200
+
+
+def test_videos_de_ejemplo_para_la_demo(cliente, monkeypatch, tmp_path):
+    ejemplos = tmp_path / "ejemplos"
+    ejemplos.mkdir()
+    (ejemplos / "bea.mp4").write_bytes(b"b" * 100)
+    (ejemplos / "no vale.mp4").write_bytes(b"x")  # nombre raro: no se ofrece
+    monkeypatch.setenv("RODI_VIDEOS_EJEMPLO", str(ejemplos))
+    monkeypatch.setattr(app_movil, "ya_analizado", lambda ruta: True)
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: _ficha(ZonaCoche.capo))
+    assert cliente.get("/api/videos-ejemplo").json() == [{"nombre": "bea", "analizado": True}]
+    id_ = crear(cliente)
+    r = cliente.post(f"/api/inspecciones/{id_}/video-ejemplo", json={"nombre": "bea"})
+    assert r.status_code == 200 and r.json()["video"] == "video360.mp4"
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["ficha_estado"] == "listo" and len(insp["ficha"]["desperfectos"]) == 1
+    assert cliente.post(f"/api/inspecciones/{id_}/video-ejemplo", json={"nombre": "../../x"}).status_code == 404
+    r = cliente.post(f"/api/inspecciones/{id_}/video-ejemplo", json={"nombre": "bea", "salida": True})
+    assert r.json()["video_salida"] == "video360_salida.mp4"
+
+
+def test_si_gemini_esta_saturado_se_reintenta_solo(cliente, monkeypatch):
+    respuestas = iter([FichaEntrada(errores=["error al analizar el vídeo: gemini-3.8-flash saturado (503)"]),
+                       _ficha(ZonaCoche.techo)])
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: next(respuestas))
+    programados = []
+    monkeypatch.setattr(app_movil, "_programar_reintento", lambda *a: programados.append(a))
+    id_ = crear(cliente)
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["ficha_estado"] == "analizando" and "reintenta solo" in insp["avisos_n5"]["entrada"]
+    id_p, salida, intento, version, espera = programados[0]
+    assert (salida, intento, espera) == (False, 1, app_movil.ESPERAS_REINTENTO_S[0])
+    app_movil.analizar_ficha(id_p, salida, intento, version)  # lo que haría el temporizador
+    insp = cliente.get(f"/api/inspecciones/{id_}").json()
+    assert insp["ficha_estado"] == "listo" and insp["avisos_n5"] == {} and insp["ficha"]["desperfectos"]
+
+
+def test_sin_clave_o_sin_cuota_no_se_reintenta(cliente, monkeypatch):
+    for error in ("falta GEMINI_API_KEY en el .env", "gemini-3.6-flash: cuota agotada (429)"):
+        monkeypatch.setattr(app_movil, "analizar_video", lambda ruta, e=error: FichaEntrada(errores=[e]))
+        monkeypatch.setattr(app_movil, "_programar_reintento", lambda *a: pytest.fail("no debe reintentar"))
+        id_ = crear(cliente)
+        cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+        assert cliente.get(f"/api/inspecciones/{id_}").json()["ficha_estado"] == "listo"
+
+
+def test_ficha_en_txt_con_la_revision(cliente, monkeypatch):
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: _ficha(ZonaCoche.capo, ZonaCoche.techo))
+    id_ = crear(cliente, matricula="1234 abc")
+    assert cliente.get(f"/api/inspecciones/{id_}/ficha.txt").status_code == 409  # aún sin ficha
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+    cliente.put(f"/api/inspecciones/{id_}/ficha/revision/2", json={"estado": "descartado"})
+    cliente.post(f"/api/inspecciones/{id_}/ficha/manuales", json={"zona_id": "faro_izq", "descripcion": "Óptica rota"})
+    r = cliente.get(f"/api/inspecciones/{id_}/ficha.txt")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    assert "Matrícula: 1234 ABC" in r.text and "Faro izquierdo" in r.text and "techo" not in r.text
+
+
+def test_marcas_poco_claras_no_cuentan_hasta_confirmarlas(cliente, monkeypatch):
+    """Seguridad Baja / Media-baja = «posible»: ni en la ficha, ni en el .txt, ni en la comparación,
+    salvo que el recepcionista lo confirme (así no sale un daño que no existe)."""
+    ficha = FichaEntrada(desperfectos=[
+        Desperfecto(num=1, zona="Capó", descripcion="Raya clara", seguridad=Seguridad.ALTA, tiempos=[(1.0, 2.0)], zona_id=ZonaCoche.capo),
+        Desperfecto(num=2, zona="Techo", descripcion="Puntos claros", seguridad=Seguridad.BAJA, tiempos=[(3.0, 4.0)], zona_id=ZonaCoche.techo),
+        Desperfecto(num=3, zona="Luneta", descripcion="Posible marca", seguridad=Seguridad.MEDIA_BAJA, tiempos=[(5.0, 6.0)], zona_id=ZonaCoche.luneta),
+    ])
+    monkeypatch.setattr(app_movil, "analizar_video", lambda ruta: ficha)
+    id_ = crear(cliente)
+    cliente.post(f"/api/inspecciones/{id_}/video", files={"video": ("v.mp4", b"v" * 100, "video/mp4")})
+    assert [d.num for d in app_movil.cargar(id_).danos_entrada()] == [1]
+    txt = cliente.get(f"/api/inspecciones/{id_}/ficha.txt").text
+    assert "Raya clara" in txt and "Puntos claros" not in txt
+    cliente.put(f"/api/inspecciones/{id_}/ficha/revision/2", json={"estado": "confirmado"})
+    assert [d.num for d in app_movil.cargar(id_).danos_entrada()] == [1, 2]
+    # A la salida, una marca poco clara tampoco se compara (no sale como «nuevo»)
+    cliente.post(f"/api/inspecciones/{id_}/video-salida", files={"video": ("s.mp4", b"s" * 100, "video/mp4")})
+    comp = cliente.get(f"/api/inspecciones/{id_}/informe").json()["comparacion"]
+    assert {c["num_salida"] for c in comp} == {1}  # el 2 (seguridad Baja) a la salida no se compara

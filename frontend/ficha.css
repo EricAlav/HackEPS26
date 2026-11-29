@@ -1,0 +1,91 @@
+:root { --negro: #1F1F22; --amarillo: #F6D000; --gris: #636368; --borde: #D9D9DC; --rojo: #C8281E; --ambar: #9A6B00;
+  --fuente: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --titulos: "Fira Sans Condensed", "Fira Sans", sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 11pt/1.45 var(--fuente); color: var(--negro); background: #e9e9ec; }
+
+/* --- Pantalla: barra de herramientas y hojas A4 una debajo de otra --- */
+.herramientas { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; padding: 10px 14px; background: var(--negro); border-bottom: 4px solid var(--amarillo); }
+.herramientas .volver { color: #fff; text-decoration: none; font-weight: 600; }
+.herramientas button { font: 700 1rem var(--titulos); text-transform: uppercase; letter-spacing: .3px; padding: 10px 18px;
+  border: 0; border-radius: 10px; background: var(--amarillo); color: var(--negro); cursor: pointer; }
+.ayuda { max-width: 210mm; margin: 10px auto; padding: 0 12px; font-size: .9rem; color: var(--gris); }
+.cargando { text-align: center; padding: 40px; }
+.pagina { position: relative; width: 210mm; min-height: 297mm; margin: 12px auto; padding: 14mm 15mm 22mm;
+  background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
+@media (max-width: 820px) {  /* móvil: la hoja se adapta al ancho */
+  .pagina { width: auto; min-height: 0; margin: 10px; padding: 16px 16px 48px; }
+}
+
+/* --- Contenido --- */
+.cabecera { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 6px; margin-bottom: 18px;
+  border-bottom: 1px solid var(--borde); font-size: 9pt; color: var(--gris); }
+.cabecera b { color: var(--negro); letter-spacing: .5px; }
+.cabecera b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%;
+  border: 3px solid var(--amarillo); vertical-align: -1px; }
+.pie { position: absolute; left: 15mm; right: 15mm; bottom: 10mm; padding-top: 6px; border-top: 1px solid var(--borde);
+  font-size: 8.5pt; color: var(--gris); }
+h1 { font: 700 22pt/1.1 var(--titulos); margin: 0; }
+h2 { font: 700 14pt var(--titulos); margin: 18px 0 8px; }
+h3 { font: 700 12.5pt/1.2 var(--titulos); margin: 0 0 6px; }
+.subtitulo { margin: 4px 0 16px; color: var(--gris); font-size: 12pt; }
+.linea { display: inline-block; width: 100%; min-width: 120px; border-bottom: 1px solid #b5b5ba; height: 1.1em; }
+.datos { width: 100%; border-collapse: collapse; }
+.datos th { width: 16%; text-align: left; font-size: 9pt; color: var(--gris); font-weight: 600; }
+.datos td { width: 34%; }
+.datos th, .datos td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--borde); vertical-align: top; }
+.resumen { display: grid; grid-template-columns: 1fr 52mm; gap: 18px; align-items: start; }
+.resumen figure { margin: 18px 0 0; text-align: center; }
+.resumen figcaption { font-size: 8pt; color: var(--gris); margin-top: 4px; }
+.esquema { width: 100%; height: auto; }
+.esquema .rotulo { font: 600 8px var(--fuente); fill: var(--gris); }
+.esquema .p circle { stroke: #fff; stroke-width: 2; }
+.esquema .p text { fill: #fff; font: 700 8.5px var(--fuente); }
+.s-alta { fill: #E03C31; color: #E03C31; } .s-media { fill: #FF7932; color: #FF7932; } .s-baja { fill: #8E8E93; color: #8E8E93; }
+.tabla { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.tabla th { text-align: left; background: #f3f3f4; padding: 7px 8px; }
+.tabla td { padding: 7px 8px; border-bottom: 1px solid var(--borde); }
+.conf { color: var(--rojo); font-weight: 600; } .pend { color: var(--ambar); font-weight: 600; }
+.est-ilegal, .est-cambiar { color: var(--rojo); font-weight: 700; } .est-planificar { color: var(--ambar); font-weight: 700; }
+.est-correcto { color: #2E8B4E; font-weight: 700; }
+.dano { display: grid; grid-template-columns: 95mm 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--borde);
+  break-inside: avoid; }
+.dano img, .dano .sin-foto { width: 100%; height: 62mm; object-fit: cover; border-radius: 4px; background: #eee; }
+.dano .sin-foto { display: flex; align-items: center; justify-content: center; color: var(--gris); }
+.dano .num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--rojo); color: #fff; font-size: 10pt; margin-right: 4px; vertical-align: 2px; }
+.dano p { margin: 0 0 6px; }
+.dano .seg, .nota { color: var(--gris); font-size: 9pt; }
+@media (max-width: 820px) { .resumen, .dano { grid-template-columns: 1fr; } .resumen figure { max-width: 200px; margin: 0 auto; } }
+.casilla { margin: 6px 0; font-size: 11.5pt; }
+.etiqueta { margin: 16px 0 4px; font-size: 9pt; font-weight: 600; color: var(--gris); }
+.renglones span { display: block; height: 30px; border-bottom: 1px solid var(--borde); }
+.firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+.firma { border: 1px solid var(--borde); }
+.firma b { display: block; padding: 6px 10px; background: #f3f3f4; }
+.firma p { margin: 0; padding: 4px 10px 26px; border-top: 1px solid var(--borde); font-size: 9pt; font-weight: 600; color: var(--gris); }
+.firma p.alta { padding-bottom: 80px; }
+.notas { font-size: 9pt; color: var(--gris); padding-left: 1.2em; }
+
+/* --- Impresión / PDF: solo las hojas, una por página A4 --- */
+@page { size: A4; margin: 0; }
+@media print {
+  body { background: #fff; }
+  .herramientas, .ayuda { display: none; }
+  .pagina { width: 210mm; min-height: 297mm; height: 297mm; margin: 0; padding: 14mm 15mm 22mm; box-shadow: none;
+    break-after: page; overflow: hidden; }
+  .pagina:last-child { break-after: auto; }
+  .resumen { grid-template-columns: 1fr 52mm; }
+  .resumen figure { max-width: none; margin: 18px 0 0; }
+  .dano { grid-template-columns: 95mm 1fr; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Cabecera igual que el informe PDF de neumáticos: barra oscura, raya amarilla, RODI MOTOR SERVICES */
+.cabecera { background: #1F1F22; color: #d0d0d4; padding: 12px 16px; border-bottom: 4px solid #F6D000; border-radius: 0; align-items: center; }
+.cabecera b { color: #fff; font-weight: 800; font-size: 13pt; letter-spacing: .5px; }
+.cabecera b::before { display: none; }
+.cabecera b .rodi { color: #F6D000; font-size: inherit; }
+.cabecera span { color: #d0d0d4; font-size: 9pt; text-align: right; }
+@media print { .cabecera { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
