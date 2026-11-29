@@ -51,6 +51,7 @@
 .ex-tramo.ok, .ex-leyenda i.ok { background: var(--verde); }
 .ex-tramo.ambar, .ex-leyenda i.ambar { background: var(--ambar); }
 .ex-tramo.rojo, .ex-leyenda i.rojo { background: var(--rojo); }
+.ex-tramo.ilegal, .ex-leyenda i.ilegal { background: #a3241b; } /* mismo rojo oscuro que el semáforo de la app y del PDF */
 .ex-sim-txt { grid-column: 2; font-size: .85rem; }
 .ex-rojo { color: var(--rojo); }
 .ex-leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; margin-top: 8px; }
