@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F1F22">
+  <title>Rodi Vision · Presentación HackEPS 2026</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%231F1F22%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2710%27 fill=%27none%27 stroke=%27%23F6D000%27 stroke-width=%273%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%274%27 fill=%27%23F6D000%27/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@500;600;700;800&family=Fira+Sans:wght@400;500;600;700&family=Saira+Stencil+One&display=swap">
+  <link rel="stylesheet" href="presentacion.css?v=2">
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<div id="pres" class="pres">
+
+  <!-- 1 · PORTADA -->
+  <section class="diapo portada oscura" data-titulo="Portada"
+    data-notas="Hola, somos el equipo de Rodi Vision. (Pausa: que vean la rueda girando.) Esta rueda NO es un render: es un neumático real que escaneamos con el móvil esta noche, reconstruido por nuestro propio código. Hoy os enseñamos cómo un recepcionista sin formación revisa un coche en menos de 3 minutos solo con el móvil.">
+    <div class="fondo-3d" id="v-portada"></div>
+    <div class="portada-txt">
+      <span class="sello entra">HackEPS 2026 · Reto Rodi Motor Services</span>
+      <h1 class="entra"><span class="rodi">RODI</span> VISION</h1>
+      <p class="lema entra">El coche, entendido en <b>3 minutos</b> con un móvil.</p>
+      <p class="pista entra">Arrastra la rueda · <kbd>→</kbd> para avanzar · <kbd>N</kbd> notas · <kbd>F</kbd> pantalla completa</p>
+    </div>
+  </section>
+
+  <!-- 2 · EL PROBLEMA -->
+  <section class="diapo" data-titulo="El problema"
+    data-notas="El problema: el coche llega al taller y el recepcionista tiene que revisarlo en un momento, sin ser mecánico. Hoy se hace a ojo o con un profundímetro, y nadie deja constancia de los golpes que ya traía el coche. (Pulsa el cronómetro.) Nuestro objetivo: todo en menos de 3 minutos.">
+    <header class="cab"><span class="num">01</span><h2>El problema</h2></header>
+    <div class="dos">
+      <div class="lista-problemas">
+        <div class="problema entra"><i class="ico">?</i><div><b>Recepcionista sin formación</b><span>No es mecánico, pero decide si el coche sale seguro.</span></div></div>
+        <div class="problema entra"><i class="ico">mm</i><div><b>Profundidad «a ojo»</b><span>El dibujo se mide en mm; el límite legal es 1,6 mm.</span></div></div>
+        <div class="problema entra"><i class="ico">!</i><div><b>Golpes sin documentar</b><span>¿Ese rayón ya estaba al entrar? Sin pruebas, discusiones.</span></div></div>
+      </div>
+      <button class="crono entra" id="crono" type="button" aria-label="Cronómetro de 3 minutos: pulsa para empezar">
+        <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="88" class="crono-fondo"/><circle cx="100" cy="100" r="88" class="crono-arco" id="crono-arco"/></svg>
+        <span class="crono-num" id="crono-num">3:00</span>
+        <small>pulsa: el tiempo de una revisión</small>
+      </button>
+    </div>
+  </section>
+
+  <!-- 3 · LA SOLUCIÓN -->
+  <section class="diapo" data-titulo="La solución"
+    data-notas="Nuestra solución en 4 pasos. (Pulsa cada paso.) Llega el coche; el recepcionista hace las fotos guiadas de las 4 ruedas y una vuelta en vídeo; el servidor lee, mide y detecta daños; y sale el informe para el cliente y la ficha para el taller. Todo desde una web móvil, sin instalar nada.">
+    <header class="cab"><span class="num">02</span><h2>4 pasos, un móvil</h2></header>
+    <div class="pasos" id="pasos">
+      <button class="paso-s entra activo" data-paso="0"><span>1</span><b>Llega el coche</b></button>
+      <button class="paso-s entra" data-paso="1"><span>2</span><b>Fotos guiadas + vuelta 360°</b></button>
+      <button class="paso-s entra" data-paso="2"><span>3</span><b>Lee, mide y detecta</b></button>
+      <button class="paso-s entra" data-paso="3"><span>4</span><b>Informe y ficha</b></button>
+    </div>
+    <div class="paso-detalle" id="paso-detalle" aria-live="polite"></div>
+  </section>
+
+  <!-- 4 · NIVEL 1 -->
+  <section class="diapo" data-titulo="Nivel 1 · El código"
+    data-notas="Nivel 1: descifrar el código del flanco. (Escribe otro código o pasa el ratón por cada parte.) 205 es la anchura en mm, 55 el perfil, R radial, 16 la llanta en pulgadas; 91 es el índice de carga y V la velocidad máxima; y el DOT nos da la semana y el año de fabricación, de donde sale la antigüedad. Usamos la tabla completa de índices de carga y velocidades, la misma que el servidor.">
+    <header class="cab"><span class="num">03</span><h2>Nivel 1 · Descifra el código</h2><span class="pts">100 pts</span></header>
+    <label class="codigo-in entra">Escribe un código: <input id="codigo" value="205/55 R16 91V DOT 3423" spellcheck="false" autocomplete="off"></label>
+    <div class="codigo-trozos entra" id="codigo-trozos"></div>
+    <div class="codigo-fichas entra" id="codigo-fichas"></div>
+  </section>
+
+  <!-- 5 · NIVEL 2 -->
+  <section class="diapo" data-titulo="Nivel 2 · El flanco"
+    data-notas="Nivel 2: leer el flanco desde una foto. Las letras son negro sobre negro, en relieve: casi no se ven. (Pulsa «Realzar».) Por eso enviamos a Gemini la foto original y otra con el contraste realzado. Luego corregimos confusiones típicas como O y 0, comprobamos que la lectura sea posible, y el parser del nivel 1 la valida. Probado con neumáticos reales del stand.">
+    <header class="cab"><span class="num">04</span><h2>Nivel 2 · Lee el flanco</h2><span class="pts">200 pts</span></header>
+    <div class="dos">
+      <div class="flanco entra" id="flanco">
+        <svg viewBox="0 0 400 220" aria-label="Flanco del neumático con el código en relieve">
+          <defs><path id="arco-flanco" d="M30 200 A190 190 0 0 1 370 200"/></defs>
+          <path d="M0 220 A200 200 0 0 1 400 220 L400 0 L0 0 Z" fill="#1c1c1f"/>
+          <path d="M20 220 A180 180 0 0 1 380 220" fill="none" stroke="#2a2a2e" stroke-width="60"/>
+          <text class="relieve"><textPath href="#arco-flanco" startOffset="50%" text-anchor="middle">205/55 R16 91V · DOT 3423</textPath></text>
+        </svg>
+        <button class="boton-p" id="realzar" type="button" aria-pressed="false">Realzar contraste</button>
+      </div>
+      <ol class="cadena">
+        <li class="entra"><b>Foto del flanco</b><span>guiada por la app</span></li>
+        <li class="entra"><b>Realce de contraste</b><span>OpenCV, en local</span></li>
+        <li class="entra"><b>Gemini lee</b><span>con Claude de alternativa</span></li>
+        <li class="entra"><b>Validación</b><span>O/0, I/1, anchos ×5, semana 1–53</span></li>
+        <li class="entra"><b>Parser del nivel 1</b><span>kg, km/h y antigüedad</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 6 · NIVEL 3 -->
+  <section class="diapo" data-titulo="Nivel 3 · Profundidad"
+    data-notas="Nivel 3, el más difícil: ¿cuánto dibujo queda? Usamos el propio neumático como regla: dentro de las ranuras hay unos topes, los testigos de desgaste, que miden exactamente 1,6 mm, el límite legal. (Mueve el deslizador.) Con 3 puntos en la foto, arriba de la goma, arriba del testigo y el fondo, la profundidad es 1,6 por la proporción. Gemini propone los 3 puntos y el mecánico los revisa. Además tenemos el método de la moneda de 1 euro, que con fotos reales dio entre 0,1 y 0,4 mm de error.">
+    <header class="cab"><span class="num">05</span><h2>Nivel 3 · ¿Cuánto dibujo queda?</h2><span class="pts">300 pts</span></header>
+    <div class="dos">
+      <div class="twi entra">
+        <svg viewBox="0 0 360 240" id="twi-svg" aria-label="Corte de una ranura con el testigo de desgaste">
+          <rect x="0" y="0" width="360" height="240" fill="#f3f3f4"/>
+          <rect id="twi-goma-i" x="20" y="40" width="110" height="180" fill="#2b2b2f"/>
+          <rect id="twi-goma-d" x="230" y="40" width="64" height="180" fill="#2b2b2f"/>
+          <rect x="130" y="200" width="100" height="20" fill="#2b2b2f"/>
+          <rect id="twi-testigo" x="160" y="170" width="40" height="30" fill="#6b6b73"/>
+          <line id="twi-l-goma" x1="130" x2="300" y1="40" y2="40" class="twi-linea goma"/>
+          <line x1="200" x2="300" y1="170" y2="170" class="twi-linea testigo"/>
+          <line x1="230" x2="300" y1="200" y2="200" class="twi-linea fondo"/>
+          <circle id="twi-p-goma" cx="130" cy="40" r="7" fill="#F6D000"/>
+          <circle cx="180" cy="170" r="7" fill="#ff9f1a"/>
+          <circle cx="180" cy="200" r="7" fill="#ff4d4d"/>
+          <text x="306" y="44" class="twi-t" id="twi-t-goma">goma</text>
+          <text x="306" y="174" class="twi-t">testigo</text>
+          <text x="306" y="204" class="twi-t">fondo</text>
+          <text x="150" y="232" class="twi-t">1,6 mm</text>
+        </svg>
+        <label class="deslizador">Desgaste <input type="range" id="twi-in" min="0" max="100" value="35"></label>
+      </div>
+      <div class="twi-res">
+        <div class="formula entra">1,6 mm × <span id="twi-prop">3,4</span> = <b id="twi-mm">5,4 mm</b></div>
+        <div class="semaforo-grande entra" id="twi-sem">Correcto</div>
+        <ul class="claves">
+          <li class="entra"><b>El neumático es la regla</b>: testigo = 1,6 mm (límite legal).</li>
+          <li class="entra"><b>3 toques</b>: Gemini los propone, el mecánico revisa.</li>
+          <li class="entra"><b>Plan B, la moneda de 1 €</b>: 0,1–0,4 mm de error con fotos reales.</li>
+          <li class="entra"><b>Foto mala → se repite</b>, con el motivo. Nunca inventa un número.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 · 3D: LA RUEDA -->
+  <section class="diapo oscura destacada-3d" data-titulo="3D · La rueda"
+    data-notas="Y aquí lo que más nos gusta: el escaneo 3D. Con el LiDAR del iPhone y Scaniverse escaneamos la rueda. (Gira la rueda con el ratón, cambia a «Original».) El escaneo original tiene agujeros: la parte que toca el suelo no se ve. Nuestro código reconstruye la rueda completa: rellena los huecos con la sección típica del neumático y cierra el anillo. Todo esto es código propio.">
+    <header class="cab"><span class="num">06</span><h2>Escaneo 3D con LiDAR</h2><span class="pts nuevo">EXTRA</span></header>
+    <div class="visor-grande" id="v-rueda"><div class="visor-estado" id="v-rueda-estado">Cargando el escaneo…</div></div>
+    <div class="botonera">
+      <button class="boton-p activo" data-modelo="rueda" type="button">Reconstruida por nosotros</button>
+      <button class="boton-p" data-modelo="original" type="button">Escaneo original</button>
+      <button class="boton-p" data-girar type="button" aria-pressed="true">Girar</button>
+    </div>
+    <p class="pie">iPhone Pro (LiDAR) + Scaniverse → modelo en metros reales → nuestra API</p>
+  </section>
+
+  <!-- 8 · 3D: DESENROLLAR -->
+  <section class="diapo" data-titulo="3D · Desenrollar"
+    data-notas="Para medir, desenrollamos la banda: cada punto del 3D pasa a un mapa plano, como si la rueda rodara sobre la mesa. (Arrastra el divisor.) A la izquierda el color real; a la derecha la profundidad en falso color: las ranuras se ven al instante. (Pulsa sobre una ranura.) Esto pregunta en directo a nuestra API cuántos milímetros hay en ese punto.">
+    <header class="cab"><span class="num">07</span><h2>Desenrollamos la rueda</h2><span class="pts nuevo">EXTRA</span></header>
+    <div class="comparar entra" id="comparar">
+      <img id="cmp-b" alt="Profundidad de la banda desarrollada">
+      <div class="cmp-a" id="cmp-a-caja"><img id="cmp-a" alt="Color real de la banda desarrollada"></div>
+      <div class="cmp-div" id="cmp-div"><span>⇆</span></div>
+      <div class="cmp-burbuja" id="cmp-burbuja" hidden></div>
+      <div class="visor-estado" id="cmp-estado">Cargando…</div>
+    </div>
+    <div class="botonera">
+      <span class="etq-cmp">Izquierda: color real</span>
+      <button class="boton-p activo" data-capa="profundidad" type="button">Profundidad</button>
+      <button class="boton-p" data-capa="semaforo" type="button">Semáforo</button>
+      <button class="boton-p" data-capa="relieve" type="button">Luz rasante</button>
+      <button class="boton-p" data-capa="vida" type="button">Vida consumida</button>
+    </div>
+    <p class="pie">Pulsa sobre la imagen: mm en ese punto, calculados en directo por la API</p>
+  </section>
+
+  <!-- 9 · 3D: DESDE CERO -->
+  <section class="diapo oscura" data-titulo="3D · Desde cero"
+    data-notas="Y lo hemos hecho desde cero. Sin IA y sin librerías 3D: solo numpy y OpenCV. Leemos el GLB y el OBJ con código propio. Encontramos el eje de la rueda con una idea geométrica: en una superficie de revolución, todas las normales cortan el eje. Lo afinamos con un optimizador que también hemos escrito nosotros. Luego desenrollamos, tapamos las ranuras con un cierre morfológico para tener la superficie de rodadura, y medimos cada ranura a lo largo de toda la vuelta. Para comprobarlo, generamos un neumático sintético con ranuras de 3, 5, 5 y 2 mm: el error es menor de 0,35 mm.">
+    <header class="cab"><span class="num">08</span><h2>Hecho desde cero</h2><span class="pts nuevo">0 IA · 0 librerías 3D</span></header>
+    <div class="tubo" id="tubo">
+      <div class="etapa entra"><i>1</i><b>Lector propio</b><span>GLB · OBJ · PLY · STL</span></div>
+      <div class="etapa entra"><i>2</i><b>Eje por las normales</b><span>superficie de revolución + Nelder-Mead propio</span></div>
+      <div class="etapa entra"><i>3</i><b>Desenrollar</b><span>(ancho, vuelta, radio)</span></div>
+      <div class="etapa entra"><i>4</i><b>Superficie de rodadura</b><span>cierre morfológico</span></div>
+      <div class="etapa entra"><i>5</i><b>Ranuras</b><span>a lo largo de toda la vuelta</span></div>
+      <div class="etapa entra"><i>6</i><b>Zonas + diagnóstico</b><span>presión · alineación</span></div>
+    </div>
+    <div class="dos ajustado">
+      <div class="perfil-caja entra">
+        <h3>Corte real de la banda <small id="perfil-nombre"></small></h3>
+        <svg id="perfil-svg" viewBox="0 0 640 200" aria-label="Profundidad de lado a lado de la banda"></svg>
+      </div>
+      <div class="cifras">
+        <div class="cifra entra"><b class="contar" data-hasta="0.35" data-dec="2" data-pre="&lt; ">0</b><span>mm de error con un neumático sintético conocido</span></div>
+        <div class="cifra entra"><b class="contar" data-hasta="7">0</b><span>imágenes en falso color por escaneo, a lo largo de toda la vuelta escaneada</span></div>
+        <div class="cifra entra"><b class="contar" data-hasta="10" data-suf="–40 s">0</b><span>por escaneo, en un portátil</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 · 3D: ZONAS -->
+  <section class="diapo" data-titulo="3D · Zonas"
+    data-notas="El resultado: profundidad por zonas, interior, centro y exterior, con su semáforo y la vida consumida. Y un diagnóstico: si el centro está más gastado, exceso de presión; si son los bordes, falta de presión; si es un lado, alineación. Todo esto sale de un escaneo real de esta noche.">
+    <header class="cab"><span class="num">09</span><h2>Desgaste según la zona</h2><span class="pts nuevo">EXTRA</span></header>
+    <div class="zonas" id="zonas"><div class="visor-estado">Cargando…</div></div>
+    <ul class="diagnostico" id="diagnostico"></ul>
+  </section>
+
+  <!-- 11 · NIVEL 4 -->
+  <section class="diapo" data-titulo="Nivel 4 · Informe"
+    data-notas="Nivel 4: el informe para el cliente. Estado de las 4 ruedas, en mm, con recomendaciones claras como «cambiar el eje trasero». Y como extra, un simulador. (Mueve los deslizadores.) Con los kilómetros al año, dice cuántos meses le quedan a cada neumático hasta tener que cambiarlo. Es orientativo, pero el cliente lo entiende al momento.">
+    <header class="cab"><span class="num">10</span><h2>Nivel 4 · Informe para el cliente</h2><span class="pts">200 pts</span></header>
+    <div class="dos">
+      <div class="coche-mini entra">
+        <svg viewBox="0 0 220 300" aria-label="Coche visto desde arriba con el estado de cada rueda">
+          <rect x="45" y="20" width="130" height="260" rx="44" fill="#fff" stroke="#36373A" stroke-width="3"/>
+          <rect x="62" y="80" width="96" height="56" rx="10" fill="#e9e9ec"/>
+          <rect class="rueda-sim" data-mm="2.1" x="22" y="50" width="26" height="60" rx="7"/>
+          <rect class="rueda-sim" data-mm="2.6" x="172" y="50" width="26" height="60" rx="7"/>
+          <rect class="rueda-sim" data-mm="5.0" x="22" y="190" width="26" height="60" rx="7"/>
+          <rect class="rueda-sim" data-mm="4.4" x="172" y="190" width="26" height="60" rx="7"/>
+          <text x="110" y="14" text-anchor="middle" class="twi-t">DELANTE</text>
+        </svg>
+        <div class="reco"><b>Recomendación</b>Cambiar el eje delantero · Revisar la alineación</div>
+        <small class="pie">Ejemplo ilustrativo</small>
+      </div>
+      <div class="sim entra">
+        <h3>¿Cuánto le queda?</h3>
+        <label class="deslizador">Kilómetros al año <b id="sim-km-t">15.000</b><input type="range" id="sim-km" min="5000" max="40000" step="1000" value="15000"></label>
+        <label class="deslizador">Profundidad de hoy <b id="sim-mm-t">5,0 mm</b><input type="range" id="sim-mm" min="1.6" max="8" step="0.1" value="5"></label>
+        <div class="sim-barra"><i class="ok" id="sim-ok"></i><i class="ambar" id="sim-ambar"></i><i class="rojo" id="sim-rojo"></i></div>
+        <p class="sim-txt" id="sim-txt"></p>
+        <small class="pie">Orientativo: ~1 mm cada 10.000 km (ajustable en la app)</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12 · NIVEL 5 -->
+  <section class="diapo" data-titulo="Nivel 5 · 360°"
+    data-notas="Nivel 5: la vuelta de 360 grados. El recepcionista da una vuelta al coche grabando. Gemini ve el vídeo entero y devuelve cada daño con su zona, de una lista cerrada de 31 zonas, su gravedad y el segundo en que se ve. Nosotros sacamos la foto del daño recuadrado y lo situamos en el esquema del coche. Lo comparamos con las 5 fichas anotadas que nos dio RODI. (Pasa el ratón por el coche.)">
+    <header class="cab"><span class="num">11</span><h2>Nivel 5 · La vuelta de 360°</h2><span class="pts">400 pts</span></header>
+    <div class="dos">
+      <div class="coche-360 entra">
+        <svg viewBox="0 0 260 420" id="coche360" aria-label="Zonas del coche">
+          <g class="zona-c" data-z="Paragolpes delantero"><rect x="60" y="10" width="140" height="34" rx="16"/></g>
+          <g class="zona-c" data-z="Capó"><rect x="62" y="48" width="136" height="70" rx="10"/></g>
+          <g class="zona-c" data-z="Techo"><rect x="62" y="160" width="136" height="110" rx="10"/></g>
+          <g class="zona-c" data-z="Portón"><rect x="62" y="312" width="136" height="60" rx="10"/></g>
+          <g class="zona-c" data-z="Paragolpes trasero"><rect x="60" y="376" width="140" height="34" rx="16"/></g>
+          <g class="zona-c" data-z="Puerta delantera izquierda"><rect x="20" y="150" width="38" height="70" rx="6"/></g>
+          <g class="zona-c" data-z="Puerta trasera izquierda"><rect x="20" y="224" width="38" height="70" rx="6"/></g>
+          <g class="zona-c" data-z="Puerta delantera derecha"><rect x="202" y="150" width="38" height="70" rx="6"/></g>
+          <g class="zona-c" data-z="Puerta trasera derecha"><rect x="202" y="224" width="38" height="70" rx="6"/></g>
+          <g class="zona-c" data-z="Aleta delantera izquierda"><rect x="20" y="60" width="38" height="86" rx="6"/></g>
+          <g class="zona-c" data-z="Aleta delantera derecha"><rect x="202" y="60" width="38" height="86" rx="6"/></g>
+          <g class="zona-c" data-z="Aleta trasera izquierda"><rect x="20" y="298" width="38" height="76" rx="6"/></g>
+          <g class="zona-c" data-z="Aleta trasera derecha"><rect x="202" y="298" width="38" height="76" rx="6"/></g>
+          <g class="zona-c" data-z="Parabrisas"><rect x="66" y="122" width="128" height="34" rx="8"/></g>
+          <g class="zona-c" data-z="Luneta"><rect x="66" y="274" width="128" height="34" rx="8"/></g>
+        </svg>
+        <div class="zona-nombre" id="zona-nombre">Pasa por una zona</div>
+      </div>
+      <ol class="cadena">
+        <li class="entra"><b>Vídeo dando la vuelta</b><span>móvil en vertical</span></li>
+        <li class="entra"><b>Gemini ve el vídeo entero</b><span>2 fotogramas por segundo</span></li>
+        <li class="entra"><b>Cada daño</b><span>zona (lista cerrada) · gravedad · segundo</span></li>
+        <li class="entra"><b>Foto del daño recuadrado</b><span>en el fotograma exacto</span></li>
+        <li class="entra"><b>Banco de pruebas</b><span>contra las 5 fichas de RODI</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 13 · ROBUSTO -->
+  <section class="diapo oscura" data-titulo="Calidad"
+    data-notas="Calidad técnica. Nunca inventamos un número: si una foto sale mal, la app lo dice al momento y pide repetir esa foto concreta, con el motivo. Si una medida es poco fiable, no se enseña. Tenemos más de 250 tests automáticos, y la medida del nivel 3 y el 3D funcionan sin internet. Y tenemos un semáforo físico en el mostrador con Arduino.">
+    <header class="cab"><span class="num">12</span><h2>Robusto y honesto</h2></header>
+    <div class="cuadricula">
+      <div class="cifra entra"><b class="contar" data-hasta="254" data-suf="">0</b><span>tests automáticos en verde</span></div>
+      <div class="cifra entra"><b class="contar" data-hasta="0" data-suf="">0</b><span>números inventados: foto mala → «repite esta foto»</span></div>
+      <div class="cifra entra"><b class="contar" data-hasta="3" data-pre="&lt; " data-suf=" min">0</b><span>objetivo por vehículo, con cronómetro en la app</span></div>
+      <div class="cifra entra"><b>Offline</b><span>nivel 3 y 3D sin internet ni cuota de IA</span></div>
+      <div class="cifra entra"><b>Arduino</b><span>semáforo físico en el mostrador</span></div>
+      <div class="cifra entra"><b>Rodi</b><span>colores y tipografía de la marca</span></div>
+    </div>
+  </section>
+
+  <!-- 14 · DEMO + CIERRE -->
+  <section class="diapo portada oscura" data-titulo="Demo"
+    data-notas="Y ahora, en directo. (Abre la app en el móvil y revisa un neumático del stand.) Si algo falla, tenemos vídeo de reserva. Gracias: ¿preguntas?">
+    <div class="fondo-3d" id="v-cierre"></div>
+    <div class="portada-txt">
+      <span class="sello entra">Demo en directo</span>
+      <h1 class="entra">¡Vamos a probarlo!</h1>
+      <p class="lema entra">Abre en el móvil: <b id="url-app"></b></p>
+      <div class="botonera centro entra">
+        <a class="boton-p grande" href="./" target="_blank" rel="noopener">Abrir la app</a>
+        <a class="boton-p grande" href="visor3d.html" target="_blank" rel="noopener">Visor 3D</a>
+      </div>
+      <p class="pista entra">Gracias · ¿Preguntas?</p>
+    </div>
+  </section>
+</div>
+
+<!-- Navegación -->
+<nav class="nav" aria-label="Navegación de la presentación">
+  <button type="button" id="ant" aria-label="Anterior">‹</button>
+  <span id="contador">1 / 14</span>
+  <button type="button" id="sig" aria-label="Siguiente">›</button>
+  <button type="button" id="b-notas" aria-label="Notas del presentador">Notas</button>
+  <button type="button" id="b-guion" aria-label="Guion completo">Guion</button>
+  <button type="button" id="b-pantalla" aria-label="Pantalla completa">Pantalla</button>
+</nav>
+<div class="barra-prog"><i id="prog"></i></div>
+<aside class="notas" id="notas" hidden><b id="notas-t"></b><p id="notas-p"></p></aside>
+<div class="guion" id="guion" hidden role="dialog" aria-label="Guion completo"><div class="guion-hoja"><button type="button" id="guion-cerrar" class="boton-p">Cerrar</button><h2>Guion de la presentación</h2><ol id="guion-lista"></ol></div></div>
+
+<script type="module" src="presentacion.js?v=2"></script>
+</body>
+</html>
