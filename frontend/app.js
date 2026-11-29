@@ -555,10 +555,17 @@ function seccionCarroceria(inf) {
   }
   const ficha = inf.ficha;
   const video = `<video id="video-360" src="${inf.video}" controls playsinline preload="metadata"></video>`;
+  if (inf.ficha_atascada) {
+    return `<div class="tarjeta carroceria">${video}
+      <div class="aviso">${ICONO.aviso} El análisis no ha terminado (la IA no ha respondido a tiempo o el servidor se reinició).
+        <button class="boton" id="reanalizar" style="margin-top:8px;width:100%">Volver a analizar</button></div></div>`;
+  }
   if (inf.ficha_estado === "analizando" || (!ficha && inf.ficha_estado !== "listo")) {
+    const inicio = inf.inicio_video?.entrada ? Date.parse(inf.inicio_video.entrada) : null;
     return `<div class="tarjeta carroceria">${video}
       <div class="analizando-video"><div class="spinner" role="progressbar" aria-label="Analizando"></div>
-      <p><b>Buscando daños en el vídeo…</b><br><small>${inf.avisos_n5?.entrada ? h(inf.avisos_n5.entrada) : "Suele tardar 1-2 minutos. Puedes ir enseñando los neumáticos."}</small></p></div></div>`;
+      <p><b>La IA está viendo el vídeo…</b> <span class="tiempo-ia" data-desde="${inicio || ""}">${inicio ? mmss((Date.now() - inicio) / 1000) : ""}</span><br>
+      <small>${inf.avisos_n5?.entrada ? h(inf.avisos_n5.entrada) : "Suele tardar 1-3 minutos (Gemini ve el vídeo entero). Puedes ir enseñando los neumáticos."}</small></p></div></div>`;
   }
   if (!ficha || ficha.errores?.length) {
     const err = ficha?.errores?.[0] || "";
@@ -1338,8 +1345,14 @@ function refrescar() {
     return;
   }
   if (p.tipo === "foto") return;
+  // Solo se repinta si han cambiado los datos: repintar recrea el <video> (vuelve a cargarse y
+  // salta de tamaño) y cierra lo que el usuario estuviera mirando.
+  const firma = JSON.stringify([p.tipo, informeActual, servidor]);
+  if (firma === ultimaFirma) return;
+  ultimaFirma = firma;
   pintar();
 }
+let ultimaFirma = null;
 
 // El visor (3:4 SIEMPRE, la foto se recorta igual) ocupa el hueco real entre las instrucciones y los
 // botones de abajo, sea cual sea el móvil: así nunca queda tapado.
@@ -1696,3 +1709,11 @@ recuperar().then(() => {
   estado.paso = 0;
   pintar();
 });
+
+// Tiempo que lleva la IA con el vídeo: se actualiza solo el texto (sin repintar la pantalla).
+setInterval(() => {
+  for (const el of document.querySelectorAll(".tiempo-ia[data-desde]")) {
+    const desde = +el.dataset.desde;
+    if (desde) el.textContent = mmss((Date.now() - desde) / 1000);
+  }
+}, 1000);

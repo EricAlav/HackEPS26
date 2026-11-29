@@ -25,7 +25,7 @@ import re
 import shutil
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Literal
@@ -147,6 +147,9 @@ class Inspeccion(BaseModel):
     ficha_salida: FichaEntrada | None = None
     ficha_salida_estado: Literal["sin_video", "analizando", "listo"] = "sin_video"
     version_video_salida: int = 0
+    # Cuándo empezó el análisis de cada vídeo ("entrada" / "salida"): para detectar análisis atascados
+    # (el servidor se reinició a mitad, o Gemini no contesta) y dejar reintentarlos.
+    inicio_video: dict[str, datetime] = Field(default_factory=dict)
     # Aviso mientras se reintenta solo (Gemini saturado): avisos_n5["entrada" | "salida"]
     avisos_n5: dict[str, str] = Field(default_factory=dict)
 
@@ -221,6 +224,9 @@ class Informe(BaseModel):
     ficha_salida_estado: str = "sin_video"
     comparacion: list[ComparacionDano] = Field(default_factory=list)
     avisos_n5: dict[str, str] = Field(default_factory=dict)
+    inicio_video: dict[str, datetime] = Field(default_factory=dict)
+    ficha_atascada: bool = False  # análisis colgado (reinicio del servidor o Gemini sin respuesta)
+    ficha_salida_atascada: bool = False
 
 
 # --------------------------------------------------------------------------
@@ -452,6 +458,20 @@ def _extras(id_: str, pos: Posicion, tipo: TipoFoto) -> list[Path]:
     return sorted(_dir_inspeccion(id_).glob(f"{pos.value}_{tipo.value}_r*.jpg"))
 
 # Campos de la inspección para el vídeo de entrada y el de salida (extra): (vídeo, ficha, estado, versión)
+# Un análisis de vídeo «atascado»: empezó antes de arrancar este servidor (su tarea murió con el
+# reinicio) o lleva más de MAX_ANALISIS_VIDEO. Se puede volver a lanzar en vez de esperar para siempre.
+ARRANQUE = datetime.now(timezone.utc)
+MAX_ANALISIS_VIDEO = timedelta(minutes=6)
+
+
+def video_atascado(insp: "Inspeccion", salida: bool) -> bool:
+    _, _, c_estado, _ = CAMPOS_VIDEO[salida]
+    if getattr(insp, c_estado) != "analizando":
+        return False
+    inicio = insp.inicio_video.get("salida" if salida else "entrada")
+    return inicio is None or inicio < ARRANQUE or datetime.now(timezone.utc) - inicio > MAX_ANALISIS_VIDEO
+
+
 CAMPOS_VIDEO = {False: ("video", "ficha", "ficha_estado", "version_video"),
                 True: ("video_salida", "ficha_salida", "ficha_salida_estado", "version_video_salida")}
 
@@ -654,6 +674,7 @@ def _registrar_video(id_: str, nombre: str, tareas: BackgroundTasks, salida: boo
         _borrar_fotogramas(insp, salida)
         setattr(insp, c_ficha, None)
         setattr(insp, c_estado, "analizando")
+        insp.inicio_video["salida" if salida else "entrada"] = datetime.now(timezone.utc)
         setattr(insp, c_version, getattr(insp, c_version) + 1)
         if not salida:
             insp.revision_danos = {}  # ficha nueva: los números de daño cambian
@@ -710,9 +731,10 @@ def _reanalizar(id_: str, tareas: BackgroundTasks, salida: bool) -> Inspeccion:
         insp = cargar(id_)
         if not getattr(insp, c_video):
             raise HTTPException(409, "Esta revisión no tiene ese vídeo")
-        if getattr(insp, c_estado) == "analizando":
+        if getattr(insp, c_estado) == "analizando" and not video_atascado(insp, salida):
             return insp
         setattr(insp, c_estado, "analizando")
+        insp.inicio_video["salida" if salida else "entrada"] = datetime.now(timezone.utc)
         setattr(insp, c_version, getattr(insp, c_version) + 1)
         if not salida:
             insp.revision_danos = {}
@@ -1071,6 +1093,9 @@ def informe(id_: str) -> Informe:
         ficha_salida_estado=insp.ficha_salida_estado,
         comparacion=insp.comparacion(),
         avisos_n5=insp.avisos_n5,
+        inicio_video=insp.inicio_video,
+        ficha_atascada=video_atascado(insp, False),
+        ficha_salida_atascada=video_atascado(insp, True),
     )
 
 
