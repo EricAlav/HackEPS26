@@ -216,7 +216,14 @@ function bucle() {
 requestAnimationFrame(bucle);
 
 // ================================================================== datos reales
-let datos = null; // { rueda: {esc, res}, banda: {esc, res} }
+// Dos fuentes, por este orden:
+//  1. La API en directo (escaneos importados en este portátil): todo se calcula en el momento.
+//  2. Los datos empaquetados en el repo (presentacion-datos/, ver herramientas/exportar_demo_presentacion.py):
+//     los mismos escaneos ya analizados, para que la presentación funcione en cualquier portátil.
+// Forma común:  banda = { nombre, enVivo, imagenes, perfil, ranuras, zonas, diagnostico, medir(u, v) }
+//               rueda = { nombre, reconstruida, original: { url, nombre, base } }
+let cargaDatos = null;
+let datos = {};
 
 async function json(url) {
   const r = await fetch(url);
@@ -224,26 +231,70 @@ async function json(url) {
   return r.json();
 }
 
-async function buscarEscaneos() {
-  if (datos) return datos;
-  datos = {};
-  try {
-    const lista = await json("/api/escaneos");
-    // Primero los de nombre conocido (los de la demo), luego el resto.
-    lista.sort((a, b) => (/cerca 1|entera 1/i.test(b.nombre) ? 1 : 0) - (/cerca 1|entera 1/i.test(a.nombre) ? 1 : 0));
-    for (const esc of lista) {
-      if (datos.rueda && datos.banda) break;
-      let a;
-      try { a = await json(`/api/escaneos/${esc.id}/analisis`); } catch { continue; }
-      if (a.estado !== "listo") continue;
-      const res = a.resultado;
-      if (!datos.rueda && res.modelos?.rueda) datos.rueda = { esc, res };
-      if (!datos.banda && res.tipo === "trozo de banda" && res.resumen?.fiabilidad === "alta" && res.ranuras?.length) datos.banda = { esc, res };
+async function desdeAPI() {
+  const out = {};
+  const lista = await json("/api/escaneos");
+  // Primero los de la demo, luego el resto.
+  lista.sort((a, b) => (/cerca 1|entera 1/i.test(b.nombre) ? 1 : 0) - (/cerca 1|entera 1/i.test(a.nombre) ? 1 : 0));
+  for (const esc of lista) {
+    if (out.rueda && out.banda) break;
+    let a;
+    try { a = await json(`/api/escaneos/${esc.id}/analisis`); } catch { continue; }
+    if (a.estado !== "listo") continue;
+    const res = a.resultado;
+    if (!out.rueda && res.modelos?.rueda) {
+      out.rueda = { nombre: esc.nombre, reconstruida: res.modelos.rueda, original: { url: esc.url, nombre: esc.modelo, base: `/api/escaneos/${esc.id}/` } };
     }
-  } catch (e) {
-    console.warn("sin escaneos", e);
+    if (!out.banda && res.tipo === "trozo de banda" && res.resumen?.fiabilidad === "alta" && res.ranuras?.length) {
+      out.banda = {
+        nombre: esc.nombre, enVivo: true, imagenes: res.imagenes, perfil: res.perfil, ranuras: res.ranuras, zonas: res.zonas, diagnostico: res.diagnostico,
+        medir: (u, v) => json(`/api/escaneos/${esc.id}/medir?u=${u}&v=${v}`),
+      };
+    }
   }
-  return datos;
+  return out;
+}
+
+function cargarImagen(url) {
+  return new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
+}
+
+async function bandaEmpaquetada() {
+  const b = await json("presentacion-datos/banda/banda.json");
+  // Profundidad de cada punto (WebP sin pérdidas, 1 nivel = paso_mm; 255 = sin datos).
+  const img = await cargarImagen(b.valores);
+  const lienzo = document.createElement("canvas");
+  lienzo.width = img.naturalWidth;
+  lienzo.height = img.naturalHeight;
+  const ctx = lienzo.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const px = ctx.getImageData(0, 0, lienzo.width, lienzo.height).data;
+  const W = lienzo.width, H = lienzo.height;
+  const valor = (x, y) => px[(y * W + x) * 4];
+  const zonaDe = (s) => b.zonas.find((z) => s >= z.desde_mm && s <= z.hasta_mm)?.zona || null;
+  b.enVivo = false;
+  b.medir = async (u, v) => {
+    // Igual que la API: el fondo de la ranura cerca del toque (±1,5 mm).
+    const cx = Math.round(u * (W - 1)), cy = Math.round(v * (H - 1));
+    const r = Math.max(1, Math.round(1.5 / b.res_mm));
+    let max = -1;
+    for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++)
+      for (let x = Math.max(0, cx - r); x <= Math.min(W - 1, cx + r); x++) { const q = valor(x, y); if (q !== 255 && q > max) max = q; }
+    const prof = max < 0 ? null : max * b.paso_mm;
+    const s = b.s0_mm + (1 - v) * (b.ancho_celdas - 1) * b.res_mm; // de arriba abajo = de lado a lado
+    return { dentro: true, profundidad_mm: prof, zona: zonaDe(s), semaforo: prof != null && prof > 0.8 ? estadoMm(prof) : null };
+  };
+  return b;
+}
+
+function buscarEscaneos() {
+  cargaDatos ??= (async () => {
+    try { Object.assign(datos, await desdeAPI()); } catch (e) { console.info("API sin escaneos:", e.message); }
+    if (!datos.banda) { try { datos.banda = await bandaEmpaquetada(); } catch (e) { console.warn("sin banda empaquetada", e); } }
+    if (!datos.rueda) { try { datos.rueda = await json("presentacion-datos/rueda.json"); datos.rueda.original = { url: datos.rueda.original, nombre: "original.glb" }; } catch (e) { console.warn("sin rueda empaquetada", e); } }
+    return datos;
+  })();
+  return cargaDatos;
 }
 
 // ================================================================== 1 · portada y cierre
@@ -251,7 +302,7 @@ let vPortada = null, vCierre = null;
 async function rellenarRueda(v) {
   const d = await buscarEscaneos();
   try {
-    if (d.rueda) poner(v, await cargarModelo(d.rueda.res.modelos.rueda, "rueda.glb"));
+    if (d.rueda) poner(v, await cargarModelo(d.rueda.reconstruida, "rueda.glb"));
     else poner(v, ruedaDeMentira());
   } catch {
     poner(v, ruedaDeMentira());
@@ -413,13 +464,13 @@ alEntrar[4] = () => {
   async function pintar() {
     const d = await buscarEscaneos();
     const estado = $("v-rueda-estado");
-    if (!d.rueda) { estado.textContent = "Sin escaneos en este portátil: importa los de Scaniverse (herramientas/importar_escaneos.py)."; poner(v, ruedaDeMentira()); return; }
+    if (!d.rueda) { estado.textContent = "Sin escaneos: faltan los datos de presentacion-datos/."; poner(v, ruedaDeMentira()); return; }
     estado.textContent = "Cargando el escaneo…";
     try {
-      const { esc, res } = d.rueda;
+      const r = d.rueda;
       const obj = modelo === "rueda"
-        ? await cargarModelo(res.modelos.rueda, "rueda.glb")
-        : await cargarModelo(esc.url, esc.modelo, `/api/escaneos/${esc.id}/`);
+        ? await cargarModelo(r.reconstruida, "rueda.glb")
+        : await cargarModelo(r.original.url, r.original.nombre, r.original.base);
       poner(v, obj);
       estado.textContent = "";
     } catch (e) {
@@ -471,14 +522,14 @@ alEntrar[4] = () => {
     burbuja.hidden = false;
     burbuja.textContent = "midiendo…";
     try {
-      const p = await json(`/api/escaneos/${datos.banda.esc.id}/medir?u=${u}&v=${vv}`);
+      const p = await datos.banda.medir(u, vv);
       burbuja.textContent = p.profundidad_mm == null ? "sin datos aquí" : `${mm(p.profundidad_mm)} mm${p.zona ? ` · ${p.zona}` : ""}`;
       burbuja.style.borderBottom = p.semaforo ? `4px solid ${SEM[p.semaforo][0]}` : "";
     } catch { burbuja.textContent = "sin conexión"; }
   });
   document.querySelectorAll("[data-capa]").forEach((b) => b.addEventListener("click", () => {
     document.querySelectorAll("[data-capa]").forEach((x) => x.classList.toggle("activo", x === b));
-    if (datos?.banda) $("cmp-b").src = datos.banda.res.imagenes[b.dataset.capa];
+    if (datos.banda) $("cmp-b").src = datos.banda.imagenes[b.dataset.capa];
   }));
   alEntrar[7] = async () => {
     ponerDivisor(0.5);
@@ -492,8 +543,11 @@ alEntrar[4] = () => {
     }
     const d = await buscarEscaneos();
     if (!d.banda) { $("cmp-estado").textContent = "Sin escaneos de cerca en este portátil."; return; }
-    $("cmp-a").src = d.banda.res.imagenes.color;
-    $("cmp-b").src = d.banda.res.imagenes.profundidad;
+    $("cmp-a").src = d.banda.imagenes.color;
+    $("cmp-b").src = d.banda.imagenes.profundidad;
+    $("cmp-pie").textContent = d.banda.enVivo
+      ? `Pulsa sobre la imagen: mm en ese punto, calculados en directo por la API · ${d.banda.nombre}`
+      : `Pulsa sobre la imagen: mm en ese punto, del análisis del escaneo · ${d.banda.nombre}`;
     $("cmp-b").onload = () => { $("cmp-estado").textContent = ""; listo = true; };
   };
 }
@@ -504,8 +558,8 @@ alEntrar[8] = async () => {
   const svg = $("perfil-svg");
   if (!d.banda || svg.dataset.hecho) return;
   svg.dataset.hecho = 1;
-  const { res, esc } = d.banda;
-  $("perfil-nombre").textContent = `· ${esc.nombre}`;
+  const res = d.banda;
+  $("perfil-nombre").textContent = `· ${res.nombre}`;
   const p = res.perfil;
   const pts = p.ancho_mm.map((x, i) => [x, p.profundidad_mm[i]]).filter(([x, y]) => y != null && x >= p.banda_desde_mm && x <= p.banda_hasta_mm);
   if (pts.length < 3) return;
@@ -526,7 +580,7 @@ alEntrar[9] = async () => {
   const d = await buscarEscaneos();
   const caja = $("zonas");
   if (!d.banda) { caja.innerHTML = `<div class="visor-estado">Sin escaneos de cerca en este portátil.</div>`; return; }
-  const { res } = d.banda;
+  const res = d.banda;
   caja.innerHTML = res.zonas.map((z) => {
     const c = SEM[z.semaforo]?.[0] || "#8E8E93";
     return `<div class="zona" style="--c:${c}"><small>${h(z.zona)}</small><b>${mm(z.profundidad_mm)}<em> mm</em></b>
