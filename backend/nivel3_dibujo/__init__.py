@@ -32,6 +32,18 @@ NITIDEZ_MIN = 60.0  # varianza del laplaciano, con la moneda reducida a 100 px d
 
 NO_ESTA_EN_PLANTILLA = "no se ve la moneda donde indica la plantilla: encaja la moneda en el círculo"
 
+# Un neumático nuevo tiene ~8 mm: más de esto es una medida rota (dedo encima de la moneda, círculo mal
+# ajustado…), nunca un dato. Se rechaza y se pide repetir en vez de dar un "correcto" falso.
+PROFUNDIDAD_MAX_MM = 9.0
+IMPOSIBLE = "medida imposible (más de 9 mm): sujeta la moneda por un lado, nunca por arriba, y repite"
+
+# Con la plantilla de la cámara (r = 0,125 del ancho) la moneda tiene que salir de ese tamaño. Si sale
+# mucho más pequeña o más grande, la foto está hecha muy lejos/cerca y la medida no es de fiar.
+R_PLANTILLA = 0.125
+TAMANO_MIN, TAMANO_MAX = 0.65, 1.5
+LEJOS = "la moneda sale muy pequeña: acércate hasta que llene el círculo amarillo"
+CERCA = "la moneda sale demasiado grande: aléjate hasta que encaje en el círculo amarillo"
+
 
 def _decodificar(imagen: bytes) -> np.ndarray | None:
     if not imagen:
@@ -95,16 +107,59 @@ def _medir_una(img: np.ndarray, pista: PistaMoneda | None) -> tuple[MedidaMoneda
         m = _medir_cerca_de(img, pista.x * ancho, pista.y * alto, pista.r * ancho)
         if m is None:
             return None, NO_ESTA_EN_PLANTILLA
+        if abs(pista.r - R_PLANTILLA) < 1e-3:  # foto de la cámara de la app (no un toque en la foto)
+            proporcion = m.radio_px / (pista.r * ancho)
+            if proporcion < TAMANO_MIN:
+                return None, LEJOS
+            if proporcion > TAMANO_MAX:
+                return None, CERCA
         if not m.valida:
             return None, m.avisos[0] if m.avisos else "medida imposible"
+        if m.profundidad_mm > PROFUNDIDAD_MAX_MM:
+            return None, IMPOSIBLE
         return m, None
     todas = medir_imagen(img)
-    buenas = [m for m in todas if m.valida]
+    buenas = [m for m in todas if m.valida and m.profundidad_mm <= PROFUNDIDAD_MAX_MM]
     if buenas:
         return _mejor(buenas), None
     if not todas:
         return None, "no se ve la moneda"
+    if any(m.valida for m in todas):
+        return None, IMPOSIBLE
     return None, next((a for m in todas for a in m.avisos), "medida imposible")
+
+
+def _medir_rafaga(fotos: list[np.ndarray], pista: PistaMoneda | None) -> tuple[MedidaMoneda | None, str | None]:
+    """Varias fotos de la MISMA zona (ráfaga de la app) → la medida mediana de las buenas.
+
+    Una foto mala (dedo, desenfoque, moneda fuera del círculo) no estropea el resultado: se descarta.
+    Si ninguna vale, el motivo más repetido.
+    """
+    buenas, motivos = [], []
+    for img in fotos:
+        m, motivo = _medir_una(img, pista)
+        if m is not None:
+            buenas.append(m)
+        elif motivo:
+            motivos.append(motivo)
+    if not buenas:
+        return None, max(motivos, key=motivos.count) if motivos else "no se ve la moneda"
+    buenas.sort(key=lambda m: m.profundidad_mm)
+    mediana = buenas[len(buenas) // 2]
+    if len(fotos) > 1:
+        mediana.avisos = [*mediana.avisos, f"mediana de {len(buenas)} de {len(fotos)} fotos de la ráfaga"]
+    return mediana, None
+
+
+def comprobar_rafaga_banda(imagenes: list[bytes], pista: PistaMoneda | None = None) -> list[str]:
+    """Como comprobar_foto_banda, para una ráfaga: vale si AL MENOS UNA foto es buena."""
+    problemas: list[str] = []
+    for imagen in imagenes:
+        p = comprobar_foto_banda(imagen, pista)
+        if not p:
+            return []
+        problemas = problemas or p
+    return problemas
 
 
 def comprobar_foto_banda(imagen: bytes, pista: PistaMoneda | None = None) -> list[str]:
@@ -121,6 +176,8 @@ def comprobar_foto_banda(imagen: bytes, pista: PistaMoneda | None = None) -> lis
         if m is None:
             if motivo == "no se ve la moneda":
                 return ["no se ve la moneda: ponla de canto en la ranura y que salga entera en la foto"]
+            if motivo in (LEJOS, CERCA, IMPOSIBLE):
+                return [motivo]
             if motivo and "corte" in motivo:
                 return ["la moneda se ve entera: métela hasta el fondo de la ranura y haz la foto a la altura de la banda"]
             return [motivo or "no se ha podido medir: repite la foto"]
@@ -148,7 +205,9 @@ def medir_dibujo(
     imagenes: list[bytes],
     referencia: Referencia = Referencia.MONEDA_1EUR,
     pistas: list[PistaMoneda | None] | None = None,
+    rafagas: list[list[bytes]] | None = None,
 ) -> MedidaDibujo:
+    """rafagas (opcional, alineada con imagenes): fotos EXTRA de cada zona; se mide todo y vale la mediana."""
     if referencia not in (Referencia.MONEDA_1EUR, Referencia.NINGUNA):
         return MedidaDibujo(errores=[f"referencia {referencia.value} no soportada: usa moneda de 1 €"])
     if not imagenes:
@@ -186,7 +245,8 @@ def medir_dibujo(
         for i, img in enumerate(fotos):
             if img is None:
                 continue
-            m, motivo = _medir_una(img, pistas[i])
+            extra = [x for x in (_decodificar(b) for b in (rafagas[i] if rafagas and i < len(rafagas) else [])) if x is not None]
+            m, motivo = _medir_rafaga([img, *extra], pistas[i])
             if m is None:
                 errores.append(f"foto {i + 1} ({ZONAS[i]}): {motivo}")
             else:

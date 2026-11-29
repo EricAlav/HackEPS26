@@ -7,7 +7,7 @@ import pytest
 
 from backend.nivel2_flanco import leer_flanco, proveedor_vision
 from backend.nivel2_flanco.claude_vision import LecturaModelo
-from backend.nivel2_flanco.gemini_vision import pedir_lectura_gemini
+from backend.nivel2_flanco.gemini_vision import MODELOS_GEMINI, pedir_lectura_gemini
 
 
 class ClienteGeminiFalso:
@@ -67,6 +67,7 @@ def test_sin_clave_gemini_da_error_claro(monkeypatch):
                                             ("otro", "claude")])
 def test_selector_de_proveedor(monkeypatch, valor, esperado):
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)  # sin elegir y sin clave de Gemini → claude
     if valor is None:
         monkeypatch.delenv("RODI_PROVEEDOR_VISION", raising=False)
     else:
@@ -105,19 +106,29 @@ def _img():
 
 def test_modelo_que_no_existe_pasa_al_siguiente(monkeypatch):
     monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
-    cli = GeminiConFallos({"gemini-3.8-flash": [404]})
+    m1, m2 = MODELOS_GEMINI[:2]
+    cli = GeminiConFallos({m1: [404]})
     assert pedir_lectura_gemini(_img(), client=cli, esperar=lambda s: None).medida == "205/55 R16 91V"
-    assert cli.llamadas == ["gemini-3.8-flash", "gemini-3.6-flash"]
+    assert cli.llamadas == [m1, m2]
+
+
+def test_sin_eleccion_usa_gemini_si_solo_hay_su_clave(monkeypatch):
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+    monkeypatch.delenv("RODI_PROVEEDOR_VISION", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    assert proveedor_vision() == "gemini"
 
 
 def test_503_reintenta_y_429_pasa_directo_al_siguiente(monkeypatch):
     """503 = saturado un momento (se reintenta); 429 = cuota agotada (reintentar no sirve)."""
     monkeypatch.delenv("GEMINI_VISION_MODEL", raising=False)
     esperas = []
-    cli = GeminiConFallos({"gemini-3.8-flash": [503, 503, 503], "gemini-3.6-flash": [429]})
+    m1, m2, m3 = MODELOS_GEMINI[:3]
+    cli = GeminiConFallos({m1: [503, 503, 503], m2: [429]})
     r = pedir_lectura_gemini(_img(), client=cli, esperar=esperas.append)
     assert r is not None
-    assert cli.llamadas == ["gemini-3.8-flash"] * 3 + ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert cli.llamadas == [m1] * 3 + [m2, m3]
     assert len(esperas) == 2 and all(s > 0 for s in esperas)
 
 

@@ -9,18 +9,19 @@
   <!-- Tipografía de Rodi Motor Services: Fira Sans / Fira Sans Condensed (libres, OFL). Sin internet se usan las del sistema. -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@600;700&family=Fira+Sans:wght@400;600;700&display=swap">
-  <link rel="stylesheet" href="estilos.css?v=14">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@500;600;700&family=Fira+Sans:wght@400;500;600;700&family=Saira+Stencil+One&display=swap">
+  <link rel="stylesheet" href="estilos.css?v=22">
 </head>
 <body>
   <header class="barra">
-    <span class="marca">Rodi Vision</span>
-    <span id="crono" class="crono" hidden>0:00</span>
+    <button type="button" id="volver-barra" class="volver-barra" aria-label="Atrás" hidden>←</button>
+    <span class="marca"><span class="rodi">RODI</span> MOTOR SERVICES<small>Vision</small></span>
   </header>
   <div id="progreso" class="progreso" hidden><div id="progreso-barra"></div></div>
   <main id="app" aria-live="polite"></main>
   <div id="aviso-flotante" class="aviso-flotante" role="status" hidden></div>
   <noscript>Esta app necesita JavaScript.</noscript>
-  <script src="app.js?v=17"></script>
+  <script src="nivel.js?v=2"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>
