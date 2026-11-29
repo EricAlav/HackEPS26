@@ -279,10 +279,14 @@ def test_foto_del_dano_recuadrada_y_ampliada():
     assert marcar_dano(img, None) is img and marcar_dano(img, [1, 2]) is img
 
 
-def test_instrucciones_piden_dudosos_y_no_copiar_por_simetria():
+def test_instrucciones_no_empujan_a_inventar_ni_copiar_por_simetria():
+    """Antes decían «NO devuelvas la lista vacía» y «un coche usado casi siempre tiene algo»: con un coche
+    sano el modelo se inventaba «posibles» daños. Ahora la lista vacía es una respuesta válida."""
     from backend.nivel5_360.deteccion import INSTRUCCIONES_VIDEO
 
-    assert "NO devuelvas la lista vacía" in INSTRUCCIONES_VIDEO and "simetría" in INSTRUCCIONES_VIDEO
+    assert "NO devuelvas la lista vacía" not in INSTRUCCIONES_VIDEO
+    assert "devuelve la lista vacía" in INSTRUCCIONES_VIDEO and "simetría" in INSTRUCCIONES_VIDEO
+    assert "\n- " in INSTRUCCIONES_VIDEO and ".- " not in INSTRUCCIONES_VIDEO  # cada regla en su línea
 
 
 def test_con_recuadro_se_usa_el_fotograma_exacto(tmp_path, monkeypatch):
@@ -320,11 +324,11 @@ def test_segunda_vez_usa_la_ficha_guardada_sin_llamar_a_la_api(tmp_path):
 def test_ficha_guardada_no_vale_si_cambia_el_video_o_faltan_fotos(tmp_path):
     ruta = video_sintetico(tmp_path / "demo.mp4")
     primera = analizar_video(ruta, client=GeminiVideoFalso(LECTURA))
-    # faltan las fotos → se vuelve a analizar
+    # faltan las fotos → se rehacen desde el vídeo, SIN volver a llamar a la API (caché por contenido)
     (tmp_path / primera.desperfectos[0].fotograma).unlink()
-    cli = GeminiVideoFalso(LECTURA)
-    analizar_video(ruta, client=cli)
-    assert cli.peticion is not None
+    cli = GeminiVideoFalso(error=RuntimeError("no debería llamarse"))
+    otra = analizar_video(ruta, client=cli)
+    assert cli.peticion is None and (tmp_path / otra.desperfectos[0].fotograma).exists()
     # otro vídeo con el mismo nombre → se vuelve a analizar
     video_sintetico(ruta, segundos=3)
     cli2 = GeminiVideoFalso(LECTURA)
@@ -338,3 +342,63 @@ def test_errores_no_se_guardan(tmp_path):
     ruta = video_sintetico(tmp_path / "v.mp4")
     analizar_video(ruta, client=GeminiVideoFalso(error=RuntimeError("cuota")))
     assert not ruta_ficha_guardada(ruta).exists()
+
+
+# ------------------------------------------- caché por contenido (mismo vídeo en otra carpeta)
+
+
+@pytest.fixture(autouse=True)
+def _cache_aislada(tmp_path_factory, monkeypatch):
+    """Cada test con su propia caché: nunca se escribe en data/cache_n5 del repo."""
+    monkeypatch.setenv("RODI_N5_CACHE", str(tmp_path_factory.mktemp("cache_n5")))
+
+
+def test_mismo_video_en_otra_carpeta_sale_al_instante_sin_api(tmp_path):
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    ruta_a = video_sintetico(tmp_path / "a" / "coche.mp4")
+    primera = analizar_video(ruta_a, client=GeminiVideoFalso(LECTURA))
+    ruta_b = tmp_path / "b" / "video360.mp4"
+    ruta_b.write_bytes(ruta_a.read_bytes())  # el mismo vídeo, subido a otra revisión con otro nombre
+    cli = GeminiVideoFalso(error=RuntimeError("no debería llamarse"))
+    segunda = analizar_video(ruta_b, client=cli)
+    assert cli.peticion is None and segunda.errores == []
+    assert [d.descripcion for d in segunda.desperfectos] == [d.descripcion for d in primera.desperfectos]
+    assert all((tmp_path / "b" / d.fotograma).exists() for d in segunda.desperfectos)  # fotos en SU carpeta
+    assert any("sin gastar cuota" in n for n in segunda.notas)
+
+
+def test_de_nuevo_ignora_la_cache(tmp_path):
+    ruta = video_sintetico(tmp_path / "v.mp4")
+    analizar_video(ruta, client=GeminiVideoFalso(LECTURA))
+    cli = GeminiVideoFalso(LECTURA)
+    analizar_video(ruta, client=cli, usar_guardada=False)
+    assert cli.peticion is not None
+
+
+def test_la_cache_guarda_las_fotos_marcadas_del_analisis(tmp_path):
+    """Las fotos del análisis llevan el daño recuadrado: al sacar la ficha de la caché se reutilizan
+    (no se rehacen sin recuadro)."""
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    ruta_a = video_sintetico(tmp_path / "a" / "coche.mp4")
+    primera = analizar_video(ruta_a, client=GeminiVideoFalso(LECTURA))
+    original = (tmp_path / "a" / primera.desperfectos[0].fotograma).read_bytes()
+    ruta_b = tmp_path / "b" / "video360.mp4"
+    ruta_b.write_bytes(ruta_a.read_bytes())
+    segunda = analizar_video(ruta_b, client=GeminiVideoFalso(error=RuntimeError("no debería llamarse")))
+    assert (tmp_path / "b" / segunda.desperfectos[0].fotograma).read_bytes() == original
+
+
+def test_ficha_a_txt_tiene_el_formato_de_rodi_y_se_vuelve_a_leer():
+    from backend.nivel5_360.ficha_txt import ficha_a_txt, parsear_ficha
+
+    ficha = FichaEntrada(vehiculo="Seat Ibiza (rojo)", matricula="1234 ABC", recorrido=["frontal", "lateral izquierdo"],
+                         desperfectos=[Desperfecto(num=1, zona="Capó | delantero", descripcion="Rayada\nlarga",
+                                                   seguridad=Seguridad.ALTA, tiempos=[(5.0, 7.0), (61.0, 61.0)])],
+                         notas=["Poca luz"])
+    txt = ficha_a_txt(ficha, "v.mp4")
+    assert txt.startswith("FICHA DE ENTRADA - DESPERFECTOS DETECTADOS") and "0:05-0:07 y 1:01" in txt
+    otra = parsear_ficha(txt)
+    assert otra.vehiculo == "Seat Ibiza (rojo)" and otra.recorrido == ["frontal", "lateral izquierdo"]
+    d = otra.desperfectos[0]
+    assert (d.num, d.zona, d.descripcion, d.seguridad) == (1, "Capó / delantero", "Rayada larga", Seguridad.ALTA)
+    assert d.tiempos == [(5.0, 7.0), (61.0, 61.0)] and otra.notas == ["Poca luz"]
