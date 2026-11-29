@@ -78,12 +78,6 @@ python eval/run.py <carpeta> --nivel todos --salida resultados.json   # <carpeta
 - **pydantic**: contratos entre módulos y salida estructurada del modelo de visión.
 - Los niveles 1 (tablas de índice de carga y velocidad, DOT) y 4 (informe) son código propio sin servicios externos.
 
-## Equipo
-
-- _Nombre 1_ — Niveles 1 y 2
-- _Nombre 2_ — Nivel 5
-- _Nombre 3_ — App móvil y nivel 4
-- _Nombre 4_ — Integración, nivel 3 y presentación
 
 ## Datos
 
