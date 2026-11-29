@@ -36,6 +36,45 @@ def _seguridad(texto: str) -> Seguridad:
     return Seguridad.MEDIA
 
 
+def _mmss(s: float) -> str:
+    s = max(0, int(round(s)))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _tiempos_txt(tiempos: list[tuple[float, float]]) -> str:
+    if any(b >= TODO_EL_VIDEO for _, b in tiempos):
+        return "Todo el vídeo"
+    return " y ".join(_mmss(a) if round(b) <= round(a) else f"{_mmss(a)}-{_mmss(b)}" for a, b in tiempos) or "-"
+
+
+def ficha_a_txt(ficha: FichaEntrada, fuente: str | None = None) -> str:
+    """FichaEntrada → texto con el MISMO formato que las fichas anotadas de RODI (lo lee parsear_ficha).
+    Así el taller (o el jurado) puede comparar nuestra ficha con la suya línea a línea."""
+    limpio = lambda t: " ".join(str(t or "").replace("|", "/").split())  # noqa: E731 - sin saltos ni «|»
+    filas = [(str(d.num), limpio(d.zona), limpio(d.descripcion), d.seguridad.value, _tiempos_txt(d.tiempos))
+             for d in ficha.desperfectos]
+    cab = ("#", "Zona", "Desperfecto", "Seguridad", "Dónde se ve")
+    anchos = [max(len(f[i]) for f in [cab, *filas]) for i in range(5)]
+    fila = lambda f: " | ".join(c.ljust(anchos[i]) for i, c in enumerate(f)).rstrip()  # noqa: E731
+    lineas = [
+        "FICHA DE ENTRADA - DESPERFECTOS DETECTADOS",
+        f"Vehículo: {limpio(ficha.vehiculo) or '-'}",
+        f"Matrícula: {limpio(ficha.matricula) or '-'}",
+        f"Fuente: vídeo 360° ({fuente})" if fuente else "Fuente: vídeo 360°",
+        f"Recorrido: {' > '.join(limpio(r) for r in ficha.recorrido) or '-'}",
+        " ",
+        fila(cab),
+        "|".join("-" * (a + (1 if i == 0 else 2)) for i, a in enumerate(anchos)),
+        *(fila(f) for f in filas),
+        " ",
+        "Notas:",
+        *(f"- {limpio(n)}" for n in ficha.notas),
+    ]
+    if not filas:
+        lineas.insert(8, "(sin desperfectos visibles en el vídeo)")
+    return "\n".join(lineas) + "\n"
+
+
 def parsear_ficha(texto: str) -> FichaEntrada:
     ficha = FichaEntrada()
     en_notas = False

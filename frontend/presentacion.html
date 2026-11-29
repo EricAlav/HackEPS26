@@ -212,7 +212,7 @@
 
   <!-- 11 · NIVEL 4 -->
   <section class="diapo" data-titulo="Nivel 4 · Informe"
-    data-notas="Nivel 4: el informe para el cliente. Estado de las 4 ruedas, en mm, con recomendaciones claras como «cambiar el eje trasero». Y como extra, un simulador. (Mueve los deslizadores.) Con los kilómetros al año, dice cuántos meses le quedan a cada neumático hasta tener que cambiarlo. Es orientativo, pero el cliente lo entiende al momento.">
+    data-notas="Nivel 4: el informe para el cliente. Estado de las 4 ruedas, en mm, con recomendaciones claras como «cambiar el eje trasero», y un PDF formal que se descarga al momento, con la ficha de cada neumático, sus fotos y espacio para las firmas. Y como extra, un simulador. (Mueve los deslizadores.) Con los kilómetros al año, dice cuántos meses le quedan a cada neumático hasta tener que cambiarlo. Es orientativo, pero el cliente lo entiende al momento.">
     <header class="cab"><span class="num">11</span><h2>Nivel 4 · Informe para el cliente</h2><span class="pts">200 pts</span></header>
     <div class="dos">
       <div class="coche-mini entra">
@@ -226,6 +226,7 @@
           <text x="110" y="14" text-anchor="middle" class="twi-t">DELANTE</text>
         </svg>
         <div class="reco"><b>Recomendación</b>Cambiar el eje delantero · Revisar la alineación</div>
+        <div class="reco"><b>Informe PDF</b>Formal, con la ficha de cada neumático, fotos y firmas · se descarga al momento</div>
         <small class="pie">Ejemplo ilustrativo</small>
       </div>
       <div class="sim entra">
@@ -241,7 +242,7 @@
 
   <!-- 12 · NIVEL 5 -->
   <section class="diapo" data-titulo="Nivel 5 · 360°"
-    data-notas="Nivel 5: la vuelta de 360 grados. El recepcionista da una vuelta al coche grabando. Gemini ve el vídeo entero y devuelve cada daño con su zona, de una lista cerrada de 31 zonas, su gravedad y el segundo en que se ve. Nosotros sacamos la foto del daño recuadrado y lo situamos en el esquema del coche. Lo comparamos con las 5 fichas anotadas que nos dio RODI. (Pasa el ratón por el coche.)">
+    data-notas="Nivel 5: la vuelta de 360 grados. El recepcionista da una vuelta al coche grabando. Gemini ve el vídeo entero y devuelve cada daño con su zona, de una lista cerrada de 31 zonas, su gravedad y el segundo en que se ve. Nosotros sacamos la foto del daño recuadrado y lo situamos en el esquema del coche. El recepcionista confirma o descarta cada daño y añade los que falten: la IA propone, la persona decide. Al devolver el coche se graba otra vuelta y cada daño sale como nuevo o ya estaba, en una ficha PDF. Lo comparamos con las 5 fichas anotadas que nos dio RODI. (Pasa el ratón por el coche.)">
     <header class="cab"><span class="num">12</span><h2>Nivel 5 · La vuelta de 360°</h2><span class="pts">400 pts</span></header>
     <div class="dos">
       <div class="coche-360 entra">
@@ -267,8 +268,9 @@
       <ol class="cadena">
         <li class="entra"><b>Vídeo dando la vuelta</b><span>móvil en vertical</span></li>
         <li class="entra"><b>Gemini ve el vídeo entero</b><span>2 fotogramas por segundo</span></li>
-        <li class="entra"><b>Cada daño</b><span>zona (lista cerrada) · gravedad · segundo</span></li>
-        <li class="entra"><b>Foto del daño recuadrado</b><span>en el fotograma exacto</span></li>
+        <li class="entra"><b>Cada daño, con su foto</b><span>zona (lista cerrada) · gravedad · segundo · recuadrado</span></li>
+        <li class="entra"><b>El recepcionista decide</b><span>confirma, descarta o añade daños</span></li>
+        <li class="entra"><b>Entrada vs. salida</b><span>daño nuevo, a revisar o ya estaba · ficha PDF</span></li>
         <li class="entra"><b>Banco de pruebas</b><span>contra las 5 fichas de RODI</span></li>
       </ol>
     </div>
@@ -279,9 +281,9 @@
     data-notas="Calidad técnica. Nunca inventamos un número: si una foto sale mal, la app lo dice al momento y pide repetir esa foto concreta, con el motivo. Si una medida es poco fiable, no se enseña. Tenemos más de 250 tests automáticos, y la medida del nivel 3 y el 3D funcionan sin internet. Y tenemos un semáforo físico en el mostrador con Arduino.">
     <header class="cab"><span class="num">13</span><h2>Robusto y honesto</h2></header>
     <div class="cuadricula">
-      <div class="cifra entra"><b class="contar" data-hasta="254" data-suf="">0</b><span>tests automáticos en verde</span></div>
+      <div class="cifra entra"><b class="contar" data-hasta="267" data-suf="">0</b><span>tests automáticos en verde</span></div>
       <div class="cifra entra"><b class="contar" data-hasta="0" data-suf="">0</b><span>números inventados: foto mala → «repite esta foto»</span></div>
-      <div class="cifra entra"><b class="contar" data-hasta="3" data-pre="&lt; " data-suf=" min">0</b><span>objetivo por vehículo, con cronómetro en la app</span></div>
+      <div class="cifra entra"><b class="contar" data-hasta="3" data-pre="&lt; " data-suf=" min">0</b><span>objetivo por vehículo: 4 ruedas + vuelta de 360°</span></div>
       <div class="cifra entra"><b>Offline</b><span>nivel 3 y 3D sin internet ni cuota de IA</span></div>
       <div class="cifra entra"><b>Arduino</b><span>semáforo físico en el mostrador</span></div>
       <div class="cifra entra"><b>Rodi</b><span>colores y tipografía de la marca</span></div>
