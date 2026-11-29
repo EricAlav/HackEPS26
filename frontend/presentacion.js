@@ -22,6 +22,10 @@ const VELOCIDAD = {"A1": 5, "A2": 10, "A3": 15, "A4": 20, "A5": 25, "A6": 30, "A
 const diapos = [...document.querySelectorAll(".diapo")];
 let actual = 0;
 const alEntrar = {}; // índice → función al llegar a la diapositiva
+// Índice de cada diapositiva por su título (data-titulo): no depende del orden.
+const D = (titulo) => diapos.findIndex((d) => d.dataset.titulo === titulo);
+const DI = { flanco: D("Nivel 2 · El flanco"), testigo: D("Nivel 3 · Profundidad"), rueda: D("3D · La rueda"),
+  desenrollar: D("3D · Desenrollar"), cero: D("3D · Desde cero"), zonas: D("3D · Zonas"), guia: D("Qué hacer"), n5: D("Nivel 5 · 360°") };
 
 diapos.forEach((d) => d.querySelectorAll(".entra").forEach((e, i) => e.style.setProperty("--i", i)));
 document.querySelectorAll(".tubo .etapa").forEach((e, i) => e.style.setProperty("--i", i));
@@ -417,10 +421,10 @@ $("realzar").addEventListener("click", (e) => {
   const on = $("flanco").classList.toggle("realzado");
   e.currentTarget.setAttribute("aria-pressed", on);
 });
-alEntrar[4] = () => {
+alEntrar[DI.flanco] = () => {
   $("flanco").classList.remove("realzado");
   $("realzar").setAttribute("aria-pressed", false);
-  if (!reducido) setTimeout(() => { if (actual === 4) { $("flanco").classList.add("realzado"); $("realzar").setAttribute("aria-pressed", true); } }, 1800);
+  if (!reducido) setTimeout(() => { if (actual === DI.flanco) { $("flanco").classList.add("realzado"); $("realzar").setAttribute("aria-pressed", true); } }, 1800);
 };
 
 // ================================================================== 6 · nivel 3 (testigo)
@@ -444,7 +448,7 @@ alEntrar[4] = () => {
   $("twi-in").addEventListener("input", pintar);
   pintar();
   let anim = null;
-  alEntrar[5] = () => {
+  alEntrar[DI.testigo] = () => {
     if (reducido) return;
     cancelAnimationFrame(anim);
     const t0 = performance.now();
@@ -452,7 +456,7 @@ alEntrar[4] = () => {
       const k = Math.min(1, (t - t0) / 2600);
       $("twi-in").value = 5 + 60 * Math.sin((k * Math.PI) / 2); // de casi nuevo a «cambiar»
       pintar();
-      if (k < 1 && actual === 5) anim = requestAnimationFrame(paso);
+      if (k < 1 && actual === DI.testigo) anim = requestAnimationFrame(paso);
     };
     anim = requestAnimationFrame(paso);
   };
@@ -478,7 +482,7 @@ alEntrar[4] = () => {
       estado.textContent = "No se ha podido cargar el escaneo.";
     }
   }
-  alEntrar[6] = () => { if (!v) { v = crearVisor($("v-rueda"), { distancia: 1.05, inclinacion: 0.25 }); pintar(); } };
+  alEntrar[DI.rueda] = () => { if (!v) { v = crearVisor($("v-rueda"), { distancia: 1.05, inclinacion: 0.25 }); pintar(); } };
   document.querySelectorAll("[data-modelo]").forEach((b) => b.addEventListener("click", () => {
     modelo = b.dataset.modelo;
     document.querySelectorAll("[data-modelo]").forEach((x) => x.classList.toggle("activo", x === b));
@@ -531,12 +535,12 @@ alEntrar[4] = () => {
     document.querySelectorAll("[data-capa]").forEach((x) => x.classList.toggle("activo", x === b));
     if (datos.banda) $("cmp-b").src = datos.banda.imagenes[b.dataset.capa];
   }));
-  alEntrar[7] = async () => {
+  alEntrar[DI.desenrollar] = async () => {
     ponerDivisor(0.5);
     if (listo) {
       if (!reducido) { // pequeño barrido para que se vea que es interactivo
         const t0 = performance.now();
-        const paso = (t) => { const k = Math.min(1, (t - t0) / 1800); ponerDivisor(0.5 + 0.3 * Math.sin(k * Math.PI * 2)); if (k < 1 && actual === 7) requestAnimationFrame(paso); };
+        const paso = (t) => { const k = Math.min(1, (t - t0) / 1800); ponerDivisor(0.5 + 0.3 * Math.sin(k * Math.PI * 2)); if (k < 1 && actual === DI.desenrollar) requestAnimationFrame(paso); };
         requestAnimationFrame(paso);
       }
       return;
@@ -553,7 +557,7 @@ alEntrar[4] = () => {
 }
 
 // ================================================================== 9 · perfil real
-alEntrar[8] = async () => {
+alEntrar[DI.cero] = async () => {
   const d = await buscarEscaneos();
   const svg = $("perfil-svg");
   if (!d.banda || svg.dataset.hecho) return;
@@ -576,7 +580,7 @@ alEntrar[8] = async () => {
 };
 
 // ================================================================== 10 · zonas reales
-alEntrar[9] = async () => {
+alEntrar[DI.zonas] = async () => {
   const d = await buscarEscaneos();
   const caja = $("zonas");
   if (!d.banda) { caja.innerHTML = `<div class="visor-estado">Sin escaneos de cerca en este portátil.</div>`; return; }
@@ -590,6 +594,89 @@ alEntrar[9] = async () => {
   $("diagnostico").innerHTML = (res.diagnostico || []).map((t) => `<li>${h(t)}</li>`).join("");
   requestAnimationFrame(() => requestAnimationFrame(() => caja.querySelectorAll(".vida i").forEach((i) => (i.style.width = `${i.dataset.w}%`))));
 };
+
+// ================================================================== 10b · qué hacer según el desgaste
+{
+  const ROJO = "#E03C31";
+  // Corte del neumático de lado a lado: 4 nervios (mm de dibujo: interior, centro, centro, exterior).
+  function corte(alt) {
+    const Y = (v) => 118 - v * 9; // 8 mm = nuevo
+    const nervios = [[20, 78], [96, 150], [168, 222], [240, 298]];
+    const top = [alt[0], alt[1], alt[1], alt[2]];
+    let gastado = "";
+    let goma = `M14 140 L14 ${Y(top[0]) + 6}`;
+    nervios.forEach(([a, b], k) => {
+      const y = Y(top[k]);
+      goma += ` L${a} ${y} L${b} ${y} L${b} 118` + (k < 3 ? ` L${nervios[k + 1][0]} 118` : "");
+      gastado += `<rect x="${a}" y="${Y(8)}" width="${b - a}" height="${y - Y(8)}" class="g-gastado"/>`;
+    });
+    goma += ` L304 ${Y(top[3]) + 6} L304 140 Z`;
+    const etq = ["interior", "centro", "exterior"].map((n, i) => `<text x="${[49, 160, 269][i]}" y="136" text-anchor="middle" class="g-t">${n}</text>`).join("");
+    const mmT = top.map((v, k) => `<text x="${(nervios[k][0] + nervios[k][1]) / 2}" y="${Y(v) - 6}" text-anchor="middle" class="g-mm">${String(v).replace(".", ",")}</text>`).join("");
+    return `<svg viewBox="0 0 320 150" class="g-svg" aria-hidden="true">
+      <path d="${goma}" class="g-goma"/>${gastado}
+      <line x1="14" x2="304" y1="${Y(8)}" y2="${Y(8)}" class="g-nuevo"/><text x="306" y="${Y(8) + 4}" class="g-t">nuevo</text>
+      ${mmT}${etq}</svg>`;
+  }
+  // Vista lateral de la rueda con «calvas» a lo largo de la vuelta.
+  function vuelta() {
+    const pts = [];
+    for (let k = 0; k <= 360; k += 3) {
+      const a = (k * Math.PI) / 180;
+      const r = 62 - 7 * Math.pow(Math.max(0, Math.sin(a * 4)), 6);
+      pts.push(`${(160 + r * Math.cos(a)).toFixed(1)},${(75 + r * Math.sin(a)).toFixed(1)}`);
+    }
+    const marcas = [0, 1, 2, 3].map((k) => {
+      const a = ((k * 90 + 22.5) * Math.PI) / 180;
+      return `<circle cx="${(160 + 70 * Math.cos(a)).toFixed(1)}" cy="${(75 + 70 * Math.sin(a)).toFixed(1)}" r="5" fill="${ROJO}"/>`;
+    }).join("");
+    return `<svg viewBox="0 0 320 150" class="g-svg" aria-hidden="true">
+      <polygon points="${pts.join(" ")}" class="g-goma"/><circle cx="160" cy="75" r="34" fill="#f3f3f4"/><circle cx="160" cy="75" r="62" class="g-nuevo" fill="none"/>
+      ${marcas}<text x="160" y="146" text-anchor="middle" class="g-t">calvas a lo largo de la vuelta</text></svg>`;
+  }
+  // Tacos vistos de lado: cada uno más gastado por un lado (diente de sierra).
+  function sierra() {
+    const tacos = [0, 1, 2, 3, 4, 5].map((k) => {
+      const x = 22 + k * 48;
+      return `<path d="M${x} 118 L${x} 52 L${x + 36} 72 L${x + 36} 118 Z" class="g-goma"/><path d="M${x} 52 L${x + 36} 52 L${x + 36} 72 Z" class="g-gastado"/>`;
+    }).join("");
+    return `<svg viewBox="0 0 320 150" class="g-svg" aria-hidden="true">${tacos}
+      <line x1="14" x2="304" y1="52" y2="52" class="g-nuevo"/><text x="160" y="140" text-anchor="middle" class="g-t">tacos vistos de lado · sentido de giro →</text></svg>`;
+  }
+  const GUIA = [
+    { nombre: "Centro gastado", dibujo: () => corte([6.5, 2.5, 6.5]), causa: "Exceso de presión: el neumático se abomba y apoya solo en el centro.",
+      accion: ["Ajustar la presión a la de la etiqueta de la puerta", "Volver a medir en la próxima visita"], detecta: ["Fotos de la app (3 zonas)", "Escaneo 3D", "Aviso automático en el informe"] },
+    { nombre: "Bordes gastados", dibujo: () => corte([2.5, 6.5, 2.5]), causa: "Falta de presión: el centro se hunde y trabajan los hombros.",
+      accion: ["Inflar a la presión correcta", "Buscar un pinchazo lento o una válvula que pierda", "Con carga habitual, usar la presión de carga"], detecta: ["Fotos de la app (3 zonas)", "Escaneo 3D", "Aviso automático en el informe"] },
+    { nombre: "Un lado gastado", dibujo: () => corte([2.2, 5, 6.8]), causa: "Alineación: la rueda no va recta (caída o convergencia fuera de cota).",
+      accion: ["Alinear la dirección (caída y convergencia)", "Revisar rótulas y silentblocks", "Si baja de 3 mm, cambiar el par del eje"], detecta: ["Fotos de la app (3 zonas)", "Escaneo 3D", "Aviso automático en el informe"] },
+    { nombre: "Calvas en la vuelta", dibujo: vuelta, causa: "La rueda rebota o está desequilibrada: amortiguadores gastados, equilibrado o un frenazo con bloqueo.",
+      accion: ["Revisar los amortiguadores", "Equilibrar las ruedas", "Comprobar los frenos (plano de frenada)"], detecta: ["Escaneo 3D (tramos de 30° de la vuelta)"] },
+    { nombre: "Tacos en diente de sierra", dibujo: sierra, causa: "Cada taco se gasta más por un lado: convergencia o neumáticos que nunca se rotan.",
+      accion: ["Revisar la convergencia", "Rotar los neumáticos", "Revisar la suspensión"], detecta: ["Visor 3D con luz rasante (a ojo)"] },
+    { nombre: "Uniforme y bajo", dibujo: () => corte([2.4, 2.4, 2.4]), causa: "Desgaste normal por kilómetros: el coche está bien, el neumático ha llegado al final.",
+      accion: ["Por debajo de 3 mm, cambiar", "Cambiar por ejes (las dos ruedas del eje)", "Planificar con el simulador de cuánto le queda"], detecta: ["Fotos de la app", "Semáforo e informe", "Simulador"] },
+  ];
+  let elegido = 0, ciclo = null;
+  $("guia-lista").innerHTML = GUIA.map((g, i) => `<button type="button" role="tab" class="guia-item" data-g="${i}">${g.dibujo()}<b>${g.nombre}</b></button>`).join("");
+  function pintar(i) {
+    elegido = i;
+    document.querySelectorAll(".guia-item").forEach((b, k) => { b.classList.toggle("activo", k === i); b.setAttribute("aria-selected", k === i); });
+    const g = GUIA[i];
+    $("guia-detalle").innerHTML = `<div class="anim guia-dibujo">${g.dibujo()}</div>
+      <div class="anim"><small>Causa</small><p class="guia-causa">${g.causa}</p>
+      <small>Qué hacer en el taller</small><ol class="guia-acciones">${g.accion.map((a) => `<li>${a}</li>`).join("")}</ol>
+      <small>Lo detecta</small><div class="guia-tags">${g.detecta.map((d) => `<span>${d}</span>`).join("")}</div></div>`;
+  }
+  document.querySelectorAll(".guia-item").forEach((b) => b.addEventListener("click", () => { clearInterval(ciclo); pintar(+b.dataset.g); }));
+  pintar(0);
+  alEntrar[DI.guia] = () => {
+    clearInterval(ciclo);
+    pintar(0);
+    if (reducido) return;
+    ciclo = setInterval(() => { if (actual !== DI.guia) return clearInterval(ciclo); pintar((elegido + 1) % GUIA.length); }, 4500);
+  };
+}
 
 // ================================================================== 11 · simulador
 {
@@ -621,10 +708,10 @@ alEntrar[9] = async () => {
   let ciclo = null, i = 0;
   const marcar = (z) => { zonas.forEach((x) => x.classList.toggle("foco", x === z)); $("zona-nombre").textContent = z ? z.dataset.z : "Pasa por una zona"; };
   zonas.forEach((z) => z.addEventListener("mouseenter", () => { clearInterval(ciclo); marcar(z); }));
-  alEntrar[11] = () => {
+  alEntrar[DI.n5] = () => {
     clearInterval(ciclo);
     if (reducido) return;
-    ciclo = setInterval(() => { if (actual !== 11) return clearInterval(ciclo); marcar(zonas[i++ % zonas.length]); }, 900);
+    ciclo = setInterval(() => { if (actual !== DI.n5) return clearInterval(ciclo); marcar(zonas[i++ % zonas.length]); }, 900);
   };
 }
 

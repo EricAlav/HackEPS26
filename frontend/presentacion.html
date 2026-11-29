@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@500;600;700;800&family=Fira+Sans:wght@400;500;600;700&family=Saira+Stencil+One&display=swap">
-  <link rel="stylesheet" href="presentacion.css?v=2">
+  <link rel="stylesheet" href="presentacion.css?v=3">
   <script type="importmap">
     { "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -200,10 +200,20 @@
     <ul class="diagnostico" id="diagnostico"></ul>
   </section>
 
+  <!-- 10b · QUÉ HACER SEGÚN EL DESGASTE -->
+  <section class="diapo" data-titulo="Qué hacer"
+    data-notas="Y no nos quedamos en los milímetros: la forma del desgaste dice qué le pasa al coche. (Pulsa cada tipo.) Si se gasta el centro, lleva demasiada presión; si se gastan los bordes, le falta presión; si se gasta un lado, hay que alinear. Si el desgaste cambia a lo largo de la vuelta, hay que mirar amortiguadores y equilibrado; y si los tacos se gastan en diente de sierra, convergencia y rotación. Debajo de cada uno, qué parte de Rodi Vision lo detecta: las zonas salen de las fotos y del escaneo 3D, la vuelta del 3D, y el diente de sierra se ve con la luz rasante del visor.">
+    <header class="cab"><span class="num">10</span><h2>¿Qué hacer según el desgaste?</h2><span class="pts nuevo">TALLER</span></header>
+    <div class="guia">
+      <div class="guia-lista" id="guia-lista" role="tablist" aria-label="Tipos de desgaste"></div>
+      <div class="guia-detalle" id="guia-detalle" aria-live="polite"></div>
+    </div>
+  </section>
+
   <!-- 11 · NIVEL 4 -->
   <section class="diapo" data-titulo="Nivel 4 · Informe"
     data-notas="Nivel 4: el informe para el cliente. Estado de las 4 ruedas, en mm, con recomendaciones claras como «cambiar el eje trasero», y un PDF formal que se descarga al momento, con la ficha de cada neumático, sus fotos y espacio para las firmas. Y como extra, un simulador. (Mueve los deslizadores.) Con los kilómetros al año, dice cuántos meses le quedan a cada neumático hasta tener que cambiarlo. Es orientativo, pero el cliente lo entiende al momento.">
-    <header class="cab"><span class="num">10</span><h2>Nivel 4 · Informe para el cliente</h2><span class="pts">200 pts</span></header>
+    <header class="cab"><span class="num">11</span><h2>Nivel 4 · Informe para el cliente</h2><span class="pts">200 pts</span></header>
     <div class="dos">
       <div class="coche-mini entra">
         <svg viewBox="0 0 220 300" aria-label="Coche visto desde arriba con el estado de cada rueda">
@@ -233,7 +243,7 @@
   <!-- 12 · NIVEL 5 -->
   <section class="diapo" data-titulo="Nivel 5 · 360°"
     data-notas="Nivel 5: la vuelta de 360 grados. El recepcionista da una vuelta al coche grabando. Gemini ve el vídeo entero y devuelve cada daño con su zona, de una lista cerrada de 31 zonas, su gravedad y el segundo en que se ve. Nosotros sacamos la foto del daño recuadrado y lo situamos en el esquema del coche. El recepcionista confirma o descarta cada daño y añade los que falten: la IA propone, la persona decide. Al devolver el coche se graba otra vuelta y cada daño sale como nuevo o ya estaba, en una ficha PDF. Lo comparamos con las 5 fichas anotadas que nos dio RODI. (Pasa el ratón por el coche.)">
-    <header class="cab"><span class="num">11</span><h2>Nivel 5 · La vuelta de 360°</h2><span class="pts">400 pts</span></header>
+    <header class="cab"><span class="num">12</span><h2>Nivel 5 · La vuelta de 360°</h2><span class="pts">400 pts</span></header>
     <div class="dos">
       <div class="coche-360 entra">
         <svg viewBox="0 0 260 420" id="coche360" aria-label="Zonas del coche">
@@ -269,7 +279,7 @@
   <!-- 13 · ROBUSTO -->
   <section class="diapo oscura" data-titulo="Calidad"
     data-notas="Calidad técnica. Nunca inventamos un número: si una foto sale mal, la app lo dice al momento y pide repetir esa foto concreta, con el motivo. Si una medida es poco fiable, no se enseña. Tenemos más de 250 tests automáticos, y la medida del nivel 3 y el 3D funcionan sin internet. Y tenemos un semáforo físico en el mostrador con Arduino.">
-    <header class="cab"><span class="num">12</span><h2>Robusto y honesto</h2></header>
+    <header class="cab"><span class="num">13</span><h2>Robusto y honesto</h2></header>
     <div class="cuadricula">
       <div class="cifra entra"><b class="contar" data-hasta="267" data-suf="">0</b><span>tests automáticos en verde</span></div>
       <div class="cifra entra"><b class="contar" data-hasta="0" data-suf="">0</b><span>números inventados: foto mala → «repite esta foto»</span></div>
@@ -300,7 +310,7 @@
 <!-- Navegación -->
 <nav class="nav" aria-label="Navegación de la presentación">
   <button type="button" id="ant" aria-label="Anterior">‹</button>
-  <span id="contador">1 / 14</span>
+  <span id="contador">1 / 15</span>
   <button type="button" id="sig" aria-label="Siguiente">›</button>
   <button type="button" id="b-notas" aria-label="Notas del presentador">Notas</button>
   <button type="button" id="b-guion" aria-label="Guion completo">Guion</button>
@@ -310,6 +320,6 @@
 <aside class="notas" id="notas" hidden><b id="notas-t"></b><p id="notas-p"></p></aside>
 <div class="guion" id="guion" hidden role="dialog" aria-label="Guion completo"><div class="guion-hoja"><button type="button" id="guion-cerrar" class="boton-p">Cerrar</button><h2>Guion de la presentación</h2><ol id="guion-lista"></ol></div></div>
 
-<script type="module" src="presentacion.js?v=3"></script>
+<script type="module" src="presentacion.js?v=4"></script>
 </body>
 </html>
