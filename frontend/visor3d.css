@@ -130,3 +130,6 @@ body.solo-vista #suelo,
 body.solo-vista #leyenda,
 body.solo-vista #resumen { display: none !important; }
 body.solo-vista .a3-select { flex: 1 1 100%; }
+
+/* Cabecera con la identidad de Rodi (misma que la app) */
+.v3-volver-rodi { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
