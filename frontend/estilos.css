@@ -493,3 +493,9 @@ h2 small.extra { font: 700 .7rem var(--fuente); background: var(--amarillo); col
 .posibles summary { color: var(--gris); font-weight: 600; }
 .posibles summary small { display: block; font-weight: 400; font-size: .8rem; }
 .posibles .dano { background: #fff; }
+
+/* --- Nivel 5 en el panel del coche y vídeos de ejemplo (estilo Rodi) --- */
+.carroceria-tarjeta h3 { font-family: var(--fuente-titulos); text-transform: uppercase; letter-spacing: 1px; font-size: .9rem; }
+.carroceria-dato { font-family: var(--fuente-titulos); font-weight: 700; font-size: 1.1rem; margin: 4px 0 10px; }
+.carroceria-tarjeta .boton { width: 100%; }
+.chip-ejemplo.analizado { border-color: var(--amarillo); box-shadow: inset 0 0 0 2px var(--amarillo); }

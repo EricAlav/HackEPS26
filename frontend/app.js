@@ -649,9 +649,9 @@ const botonesSalida = () => `<div class="botones-salida">
   <label class="boton secundario">Elegir vídeo<input type="file" id="captura-salida-galeria" accept="video/*"></label></div>
   ${videosEjemplo.length ? `<p class="nota">O un vídeo de ejemplo:</p>${chipsEjemplo(true)}` : ""}`;
 
-// Botones con los vídeos de ejemplo (⚡ = ya analizado: sale al instante y sin gastar cuota).
+// Botones con los vídeos de ejemplo (borde amarillo = ya analizado: sale al instante y sin gastar cuota).
 const chipsEjemplo = (salida = false) => `<div class="chips-ejemplo">${videosEjemplo.map((v) =>
-  `<button type="button" class="chip-ejemplo" data-ejemplo="${h(v.nombre)}" data-salida="${salida ? 1 : 0}">${v.analizado ? "⚡ " : ""}${h(v.nombre)}</button>`).join("")}</div>`;
+  `<button type="button" class="chip-ejemplo${v.analizado ? " analizado" : ""}" data-ejemplo="${h(v.nombre)}" data-salida="${salida ? 1 : 0}">${h(v.nombre)}</button>`).join("")}</div>`;
 
 async function usarEjemplo(nombre, salida) {
   document.querySelectorAll(".chip-ejemplo").forEach((b) => (b.disabled = true));
@@ -731,7 +731,7 @@ function zonaEnDibujo(svg, evento) {
 
 // Pantalla «Daños de carrocería»: la ficha del nivel 5 (en el modo vehículo se abre desde el coche).
 const botonFichaPdf = (inf) => (inf.analizando || !inf.ficha || inf.ficha.errores?.length ? "" :
-  `<a class="boton secundario boton-pdf" href="ficha.html?id=${encodeURIComponent(estado.id)}&imprimir=1" target="_blank" rel="noopener">${ICONO.pdf} Ficha PDF</a>`);
+  `<a class="boton boton-pdf" href="ficha.html?id=${encodeURIComponent(estado.id)}&imprimir=1" target="_blank" rel="noopener">${ICONO.pdf} Ficha PDF</a>`);
 
 function textoBotonDanos() {
   const f = servidor?.ficha;
@@ -844,7 +844,7 @@ function vistaInicio() {
   return `
     <div class="hero"><p class="paso">Revisión de entrada</p>
       <h1 class="titular">Rodi Vision</h1>
-      <p>Neumáticos analizados con la cámara del móvil: profundidad, ficha del neumático e informe para el cliente.</p></div>
+      <p>Neumáticos y carrocería analizados con la cámara del móvil: profundidad, ficha del neumático, daños e informe para el cliente.</p></div>
     <h2>¿Qué vas a revisar?</h2>
     <button class="opcion" id="modo-vehiculo"><span><b>El vehículo completo</b><br><small>Coche con las 4 ruedas: 4 fotos por rueda + vídeo opcional · unos 2-3 minutos</small></span>
     </button>
@@ -1172,10 +1172,22 @@ function vistaCoche() {
       <p class="nota" id="semaforo-msg">${s.enviando ? "Enviando…" : s.mensaje ? `${s.ok ? ICONO.ok : ICONO.aviso} ${h(s.mensaje)}` : "Se envía solo cuando hay medidas nuevas."}</p>
       <button class="boton secundario" id="enviar-semaforo" ${medidas.length && !s.enviando ? "" : "disabled"}>Enviar al semáforo</button>
     </div>
+    ${tarjetaCarroceria()}
     <div class="acciones">
       <button class="boton secundario" id="ir-video">Vídeo 360°${capturas.video?.estado === "ok" ? " ✓" : ""}</button>
-      ${capturas.video || servidor?.video ? `<button class="boton secundario" id="ver-danos">${textoBotonDanos()}</button>` : ""}
       ${botonPdf(!medidas.length)}
+    </div>`;
+}
+
+// Panel del coche: la carrocería (nivel 5) como una tarjeta más, con su acceso a la ficha de daños.
+function tarjetaCarroceria() {
+  const hayVideo = capturas.video || servidor?.video;
+  return `<div class="tarjeta carroceria-tarjeta">
+      <h3>Carrocería · vídeo 360°</h3>
+      ${hayVideo
+        ? `<p class="carroceria-dato">${h(textoBotonDanos())}</p>
+           <button class="boton" id="ver-danos">Ver daños</button>`
+        : `<p class="nota">Graba una vuelta al coche con «Vídeo 360°» y aquí saldrán los daños detectados.</p>`}
     </div>`;
 }
 
@@ -1211,7 +1223,7 @@ function vistaVideo() {
       <li>Empieza por el <b>lateral derecho</b> y da <b>una vuelta completa</b> despacio (≈ 1 minuto).</li>
     </ol>
     <label class="enlace galeria">¿Ya tienes el vídeo grabado? <u>Elígelo de la galería</u><input type="file" id="captura-galeria" accept="video/*"></label>
-    ${videosEjemplo.length ? `<div class="ejemplos"><p class="nota">O usa un vídeo de ejemplo de RODI <small>(⚡ = al instante)</small>:</p>${chipsEjemplo()}</div>` : ""}
+    ${videosEjemplo.length ? `<div class="ejemplos"><p class="nota">O usa un vídeo de ejemplo de RODI <small>(en amarillo: al instante)</small>:</p>${chipsEjemplo()}</div>` : ""}
     <div class="acciones">
       ${soloCarroceria ? `<button class="boton secundario" id="atras">←</button>` : `<button class="boton secundario" id="saltar-video">Saltar</button>`}
       <label class="boton">Grabar vídeo<input type="file" id="captura" accept="video/*" capture="environment"></label>

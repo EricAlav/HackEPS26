@@ -29,7 +29,7 @@ function danosEntrada(inf) {
   return [
     ...ia.map((d) => ({ ...d, rev: inf.revision_danos?.[d.num] || null })),
     ...(inf.danos_manuales || []).map((d, i) => ({ ...d, num: base + i + 1, rev: "confirmado", manual: true })),
-  ].filter((d) => d.rev === "confirmado" || (d.rev !== "descartado" && !SEG_POSIBLE.has(d.seguridad))));
+  ].filter((d) => d.rev === "confirmado" || (d.rev !== "descartado" && !SEG_POSIBLE.has(d.seguridad)));
 }
 const NIVEL_SEG = { Alta: "alta", "Media-alta": "alta", Media: "media", "Media-baja": "baja", Baja: "baja" };
 
@@ -103,7 +103,7 @@ const notasCliente = (f) => (f.notas || []).filter((n) => !/^(Analizado con|Orie
 
 function pagina(contenido, matricula) {
   return `<section class="pagina">
-    <header class="cabecera"><b>RODI VISION</b><span>Informe de inspección de entrada${matricula ? ` · ${h(matricula)}` : ""}</span></header>
+    <header class="cabecera"><b><span class="rodi">RODI</span> MOTOR SERVICES</b><span>Informe de inspección de entrada${matricula ? ` · ${h(matricula)}` : ""}</span></header>
     ${contenido}
     <footer class="pie">Documento generado a partir del vídeo de inspección 360° del vehículo.</footer>
   </section>`;
