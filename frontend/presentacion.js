@@ -651,7 +651,7 @@ alEntrar[DI.zonas] = async () => {
     { nombre: "Un lado gastado", dibujo: () => corte([2.2, 5, 6.8]), causa: "Alineación: la rueda no va recta (caída o convergencia fuera de cota).",
       accion: ["Alinear la dirección (caída y convergencia)", "Revisar rótulas y silentblocks", "Si baja de 3 mm, cambiar el par del eje"], detecta: ["Fotos de la app (3 zonas)", "Escaneo 3D", "Aviso automático en el informe"] },
     { nombre: "Calvas en la vuelta", dibujo: vuelta, causa: "La rueda rebota o está desequilibrada: amortiguadores gastados, equilibrado o un frenazo con bloqueo.",
-      accion: ["Revisar los amortiguadores", "Equilibrar las ruedas", "Comprobar los frenos (plano de frenada)"], detecta: ["Escaneo 3D (tramos de 30° de la vuelta)"] },
+      accion: ["Revisar los amortiguadores", "Equilibrar las ruedas", "Comprobar los frenos (plano de frenada)"], detecta: ["Escaneo 3D (tramos de 20 mm a lo largo de la vuelta)"] },
     { nombre: "Tacos en diente de sierra", dibujo: sierra, causa: "Cada taco se gasta más por un lado: convergencia o neumáticos que nunca se rotan.",
       accion: ["Revisar la convergencia", "Rotar los neumáticos", "Revisar la suspensión"], detecta: ["Visor 3D con luz rasante (a ojo)"] },
     { nombre: "Uniforme y bajo", dibujo: () => corte([2.4, 2.4, 2.4]), causa: "Desgaste normal por kilómetros: el coche está bien, el neumático ha llegado al final.",
