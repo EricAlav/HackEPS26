@@ -540,6 +540,10 @@ def subir_escaneo(archivos: list[UploadFile] = File(...), nombre: str = Form("")
         archivos=nombres,
     )
     (d / "escaneo.json").write_text(esc.model_dump_json(indent=2), encoding="utf-8")
+    try:  # el análisis 3D (profundidad, imágenes...) empieza ya, en segundo plano
+        api_3d.lanzar(id_)
+    except Exception:
+        log.exception("no se ha podido lanzar el análisis 3D")
     return _cargar_escaneo(id_)
 
 
@@ -556,6 +560,13 @@ def lista_escaneos() -> list[Escaneo]:
             except Exception:
                 log.warning("escaneo ilegible: %s", d.name)
     return sorted(escaneos, key=lambda e: e.creado, reverse=True)
+
+
+# Análisis 3D de la banda (backend/escaneo3d): sus rutas (/analisis, /medir, /perfil) van antes
+# que la de los archivos del escaneo, que si no las capturaría.
+from backend.escaneo3d import api as api_3d  # noqa: E402
+
+router.include_router(api_3d.router)
 
 
 @router.get("/escaneos/{id_}/{nombre}")

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@600;700&family=Fira+Sans:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="estilos.css?v=14">
-  <link rel="stylesheet" href="visor3d.css?v=3">
+  <link rel="stylesheet" href="visor3d.css?v=4">
   <script type="importmap">
     {
       "imports": {
@@ -42,6 +42,18 @@
 
     <div id="resumen" class="v3-resumen" aria-live="polite" hidden></div>
 
+    <div class="v3-controles a3-herramientas" role="group" aria-label="Herramienta al tocar el modelo">
+      <button class="v3-boton" data-herramienta="medir" aria-pressed="true">Medir punto</button>
+      <button class="v3-boton" data-herramienta="distancia" aria-pressed="false">Distancia</button>
+      <button class="v3-boton" data-herramienta="corte" aria-pressed="false">Corte</button>
+      <select id="a3-modelo" class="a3-select" aria-label="Modelo que se ve" disabled>
+        <option value="original">Modelo original</option>
+        <option value="limpio">Modelo limpio (sin suelo ni sueltos)</option>
+        <option value="banda">Banda reconstruida (huecos rellenados)</option>
+      </select>
+    </div>
+    <p id="a3-ayuda-herr" class="nota v3-ayuda"></p>
+
     <div class="v3-controles" role="group" aria-label="Vista">
       <button id="modo-real" class="v3-boton" aria-pressed="false">Color real</button>
       <button id="modo-prof" class="v3-boton activo" aria-pressed="true">Profundidad</button>
@@ -59,8 +71,49 @@
       <span><i style="background:#18a058"></i>&gt; 4 correcto</span>
       <small>Toca una ranura para ver sus mm. Orientativo: comparado con calibre, el 3D da entre 0,3 y 2,5 mm de más según la rueda.</small>
     </div>
+    <section class="a3" aria-labelledby="a3-titulo">
+      <h2 id="a3-titulo">Análisis del escaneo</h2>
+      <div id="a3-estado" class="a3-estado" aria-live="polite">Elige o sube un escaneo.</div>
+      <div id="a3-cuerpo" hidden>
+        <div class="a3-pestanas" role="tablist">
+          <button role="tab" data-pestana="informe">Informe</button>
+          <button role="tab" data-pestana="imagenes">Imágenes</button>
+          <button role="tab" data-pestana="perfil">Perfil</button>
+          <button role="tab" data-pestana="calibrar">Calibrar</button>
+          <button role="tab" data-pestana="api">API</button>
+        </div>
+        <div data-panel="informe" id="a3-informe"></div>
+        <div data-panel="imagenes" hidden>
+          <div id="a3-img-botones" class="v3-controles"></div>
+          <p id="a3-img-texto" class="a3-gris"></p>
+          <div class="a3-img-caja"><img id="a3-img" alt=""></div>
+          <div id="a3-img-leyenda" class="a3-leyenda"></div>
+          <label class="a3-check"><input type="checkbox" id="a3-img-corte"> Corte: toca dos puntos de la imagen</label>
+          <p id="a3-img-lectura" class="a3-lectura" aria-live="polite"></p>
+        </div>
+        <div data-panel="perfil" hidden id="a3-perfil"></div>
+        <div data-panel="calibrar" hidden class="a3-calibrar">
+          <h3>Medida del neumático</h3>
+          <p class="a3-gris">La del flanco (p. ej. 205/55 R16). Sirve para comprobar la escala con el diámetro de la rueda.</p>
+          <input id="a3-medida" placeholder="205/55 R16" autocomplete="off">
+          <p id="a3-sugerida"></p>
+          <h3>Calibrar con una moneda o una regla</h3>
+          <ol class="a3-gris">
+            <li>Arriba, elige <b>Distancia</b> y toca los dos bordes de la moneda (o dos marcas de la regla).</li>
+            <li>Escribe la medida real (moneda de 1 €: 23,25 mm) y pulsa <b>Calibrar</b>.</li>
+          </ol>
+          <p id="a3-dist-fila" hidden>Distancia medida: <b id="a3-dist"></b></p>
+          <div class="a3-fila"><input id="a3-real" value="23,25" inputmode="decimal" aria-label="Medida real en mm"> mm <button id="a3-calibrar-dist" class="v3-boton">Calibrar</button></div>
+          <h3>Escala</h3>
+          <div class="a3-fila"><input id="a3-escala" value="1" inputmode="decimal" aria-label="Escala"><button id="a3-recalcular" class="v3-boton activo">Recalcular</button></div>
+          <p><button id="a3-invertir" class="v3-boton">Cambiar interior ↔ exterior</button></p>
+        </div>
+        <div data-panel="api" hidden id="a3-api" class="a3-api"></div>
+      </div>
+    </section>
+
     <p class="nota v3-ayuda">Un dedo: girar · dos dedos: acercar y mover. Escanea con Scaniverse (modo Detail) un trozo de banda de lado a lado y expórtalo en GLB u OBJ.</p>
   </main>
-  <script type="module" src="visor3d.js?v=15"></script>
+  <script type="module" src="visor3d.js?v=16"></script>
 </body>
 </html>
