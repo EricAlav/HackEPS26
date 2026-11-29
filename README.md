@@ -4,15 +4,23 @@ App móvil que analiza neumáticos y detecta daños en vehículos con la cámara
 
 Reto de **Rodi Motor Services** · HackEPS 2026 (10ª edición) · Universitat de Lleida.
 
+## 🎥 Demo en vídeo
+
+[![Demo de Rodi Vision](https://img.youtube.com/vi/4s1IDTobOU0/hqdefault.jpg)](https://www.youtube.com/watch?v=4s1IDTobOU0)
+
+▶️ **https://www.youtube.com/watch?v=4s1IDTobOU0**
+
 ## Niveles
 
 | Nivel | Qué hace | Puntos | Estado |
 |---|---|---|---|
 | 1 · Descifra el código | Interpreta el código del neumático a partir del texto (`205/55 R16 91V`, DOT) | 100 | ✅ |
-| 2 · Lee el flanco | Extrae los datos del neumático a partir de una foto real del flanco (Claude o Gemini + validación con el nivel 1) | 200 | 🟡 falta probar con fotos reales |
-| 3 · ¿Cuánto dibujo queda? | Mide la profundidad del dibujo (interior, centro, exterior) con una moneda de 1 € | 300 | 🟡 falta medir el error con fotos reales |
-| 4 · Informe para el cliente | Estado de los 4 neumáticos + recomendaciones por eje | 200 | ✅ |
-| 5 · La vuelta de 360° | Detecta y localiza daños y genera la ficha de entrada al taller | 400 | ⏳ |
+| 2 · Lee el flanco | Extrae los datos del neumático a partir de una foto real del flanco (Gemini + realce de contraste + validación con el nivel 1) | 200 | ✅ |
+| 3 · ¿Cuánto dibujo queda? | Mide la profundidad en 3 zonas con el **testigo de desgaste (1,6 mm) como regla**: 3 puntos en la foto (la IA los propone, el mecánico los revisa) | 300 | ✅ |
+| 4 · Informe para el cliente | Panel por rueda con semáforo, avisos de presión/alineación, recomendación por ejes e **informe PDF** | 200 | ✅ |
+| 5 · La vuelta de 360° | Gemini analiza el vídeo, sitúa cada daño en el esquema del coche con su foto; el recepcionista confirma; comparación entrada/salida | 400 | ✅ |
+
+**Extras:** escaneo 3D de la rueda con LiDAR, semáforo físico en el mostrador (Arduino UNO Q + LCD RGB) y presentación interactiva (`/presentacion.html`).
 
 ## Estructura
 
