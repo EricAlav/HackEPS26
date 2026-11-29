@@ -11,7 +11,7 @@
 "use strict";
 
 const API = "/api";
-const OBJETIVO_SEG = { vehiculo: 180, neumatico: 60 };
+const OBJETIVO_SEG = { vehiculo: 180, neumatico: 60, carroceria: 90 };
 const CLAVE_LOCAL = "rodi_inspeccion";
 const SONDEO_MS = 2000;
 
@@ -26,6 +26,7 @@ const ICONO = {
   linterna: svg('<path d="M9 2h6v5l-2 3v12h-2V10L9 7z"/><path d="M12 13v2"/>'),
   aviso: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>'),
   ok: svg('<path d="M5 12l5 5L20 7"/>'),
+  pdf: svg('<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
   cubo: svg('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>', "ico grande"),
 };
 
@@ -68,6 +69,7 @@ const TEXTO_FOTO = {
 
 // ---------------------------------------------------------------- pasos según el modo
 function construirPasos(modo) {
+  if (modo === "carroceria") return [{ tipo: "inicio" }, { tipo: "video" }, { tipo: "danos" }]; // solo nivel 5
   if (modo === "neumatico") {
     return [{ tipo: "inicio" }, ...FOTOS.map((foto) => ({ tipo: "foto", pos: "DI", foto })), { tipo: "resultado" }];
   }
@@ -76,6 +78,7 @@ function construirPasos(modo) {
     { tipo: "coche" }, // las 4 ruedas: se elige una, se hacen sus fotos y se vuelve aquí; abajo, el panel
     ...ORDEN.flatMap((pos) => FOTOS.map((foto) => ({ tipo: "foto", pos, foto }))),
     { tipo: "video" },
+    { tipo: "danos" }, // nivel 5: ficha de daños del vídeo 360° (se abre desde el coche)
     { tipo: "resumen" },
     { tipo: "informe" },
   ];
@@ -260,6 +263,8 @@ async function subirConReintentos(paso, archivoOPromesa, moneda = null, extrasPr
       if (capturas[k] !== c) return; // la han repetido mientras subía
       servidor = insp;
       c.estado = "ok"; c.progreso = 1; c.archivo = null;
+      // El vídeo tarda en subir: si ya estamos en la ficha de daños (o el informe), se vuelve a pedir.
+      if (informeActual && ["informe", "danos"].includes(pasos[estado.paso]?.tipo)) informeActual = { ...informeActual, analizando: true };
       // Banda: el servidor la comprueba al recibirla (VISION). Si está mal, se avisa ya.
       const motivo = esBanda(paso) && motivoRepetir(paso.pos, paso.foto);
       if (motivo && !["resumen", "resultado"].includes(pasos[estado.paso].tipo)) {
@@ -323,6 +328,7 @@ function irAlFinal() {
     estado.fin = estado.fin || Date.now();
     return irA(idx("resultado"));
   }
+  if (estado.modo === "carroceria") return verDanos(); // directo a la ficha de daños
   return irA(idx("coche"));
   if (hayProblemas()) return irA(idx("resumen"));
   verInforme();
@@ -374,8 +380,11 @@ function programarSondeo() {
   const p = pasos[estado.paso];
   if (!estado.id || p.tipo === "inicio") return;
   const subiendo = Object.values(capturas).some((c) => c.estado === "subiendo");
-  const enInforme = p.tipo === "informe";
-  const pendiente = enInforme ? (!informeActual || informeActual.analizando) : analizandoAlgo();
+  const enInforme = ["informe", "danos"].includes(p.tipo);
+  // Nivel 5: mientras se analiza el vídeo (entrada o salida) también se refresca, para que el botón
+  // «Daños de carrocería» del coche pase de «analizando…» al número de daños sin tocar nada.
+  const videoAnalizando = ["ficha_estado", "ficha_salida_estado"].some((c) => servidor?.[c] === "analizando");
+  const pendiente = enInforme ? (!informeActual || informeActual.analizando) : analizandoAlgo() || videoAnalizando;
   if (p.tipo === "resultado" && !subiendo && !pendiente && !informeActual) {
     // Análisis terminado: pedir al nivel 4 los avisos (desgaste irregular, antigüedad…) una vez.
     api(`/inspecciones/${estado.id}/informe`).then((inf) => { informeActual = inf; if (pasos[estado.paso] === p) pintar(); }).catch(() => {});
@@ -401,6 +410,359 @@ const CONSEJO_ESTADO = {
   planificar: "Aún vale, pero conviene cambiarlo en los próximos meses.",
   correcto: "Está bien. No hace falta hacer nada.",
 };
+
+// ---------------------------------------------------------------- nivel 5: daños de carrocería
+// Dónde va el punto de cada ZonaCoche (contratos.py) en el coche visto desde arriba, morro arriba.
+// Izquierda/derecha DEL COCHE (sentado al volante) = izquierda/derecha del dibujo.
+const PUNTO_ZONA = {
+  paragolpes_del_izq: [42, 22], paragolpes_del_centro: [70, 18], paragolpes_del_der: [98, 22],
+  paragolpes_tras_izq: [42, 206], paragolpes_tras_centro: [70, 210], paragolpes_tras_der: [98, 206],
+  faro_izq: [36, 32], faro_der: [104, 32], piloto_izq: [36, 196], piloto_der: [104, 196],
+  capo: [70, 40], parabrisas: [70, 62], techo: [70, 112], luneta: [70, 160], porton: [70, 186],
+  aleta_del_izq: [28, 58], aleta_del_der: [112, 58], aleta_tras_izq: [28, 168], aleta_tras_der: [112, 168],
+  puerta_del_izq: [28, 94], puerta_del_der: [112, 94], puerta_tras_izq: [28, 132], puerta_tras_der: [112, 132],
+  estribo_izq: [22, 114], estribo_der: [118, 114], retrovisor_izq: [14, 70], retrovisor_der: [126, 70],
+  rueda_del_izq: [22, 50], rueda_del_der: [118, 50], rueda_tras_izq: [22, 170], rueda_tras_der: [118, 170],
+};
+const NIVEL_SEG = { Alta: "alta", "Media-alta": "alta", Media: "media", "Media-baja": "baja", Baja: "baja" };
+const urlArchivo = (nombre) => `${API}/inspecciones/${estado.id}/archivos/${encodeURIComponent(nombre)}`;
+// Nombre de cada zona (igual que backend/nivel5_360/zonas.py · NOMBRE_ZONA), para añadir daños a mano.
+const NOMBRE_ZONA = {
+  paragolpes_del_izq: "Paragolpes delantero, esquina izquierda", paragolpes_del_centro: "Paragolpes delantero, centro",
+  paragolpes_del_der: "Paragolpes delantero, esquina derecha", paragolpes_tras_izq: "Paragolpes trasero, esquina izquierda",
+  paragolpes_tras_centro: "Paragolpes trasero, centro", paragolpes_tras_der: "Paragolpes trasero, esquina derecha",
+  capo: "Capó", techo: "Techo", porton: "Portón trasero", parabrisas: "Parabrisas", luneta: "Luneta trasera",
+  aleta_del_izq: "Aleta delantera izquierda", aleta_del_der: "Aleta delantera derecha",
+  aleta_tras_izq: "Aleta trasera izquierda", aleta_tras_der: "Aleta trasera derecha",
+  puerta_del_izq: "Puerta delantera izquierda", puerta_del_der: "Puerta delantera derecha",
+  puerta_tras_izq: "Puerta trasera izquierda", puerta_tras_der: "Puerta trasera derecha",
+  estribo_izq: "Estribo izquierdo", estribo_der: "Estribo derecho",
+  retrovisor_izq: "Retrovisor izquierdo", retrovisor_der: "Retrovisor derecho",
+  faro_izq: "Faro izquierdo", faro_der: "Faro derecho", piloto_izq: "Piloto trasero izquierdo", piloto_der: "Piloto trasero derecho",
+  rueda_del_izq: "Rueda delantera izquierda", rueda_del_der: "Rueda delantera derecha",
+  rueda_tras_izq: "Rueda trasera izquierda", rueda_tras_der: "Rueda trasera derecha",
+};
+let anadiendoDano = false; // formulario «añadir un daño» abierto
+let videosEjemplo = []; // vídeos de RODI del servidor (data/videos-360): demo sin coche
+let subidaSalida = null; // { progreso } o { error } mientras se sube el vídeo de salida
+
+// Daños de ENTRADA tras la revisión del recepcionista: los de la IA (con su marca) + los añadidos a mano.
+function danosEntrada(inf) {
+  const ia = inf.ficha?.desperfectos || [];
+  const base = ia.reduce((m, d) => Math.max(m, d.num), 0);
+  return [
+    ...ia.map((d) => ({ ...d, origen: "ia", rev: inf.revision_danos?.[d.num] || null })),
+    ...(inf.danos_manuales || []).map((d, i) => ({ ...d, num: base + i + 1, origen: "manual", indice: i + 1, rev: "confirmado" })),
+  ];
+}
+const claseEntrada = (d) => (d.rev === "confirmado" ? "s-alta" : `s-${NIVEL_SEG[d.seguridad]}`);
+// «Posible» = seguridad Baja / Media-baja: la marca no está clara. No cuenta como daño (ni en el dibujo, ni
+// en el PDF) hasta que el recepcionista lo confirma; se enseña aparte para que lo mire a simple vista.
+const SEG_POSIBLE = new Set(["Baja", "Media-baja"]);
+const esPosible = (d) => d.origen !== "manual" && SEG_POSIBLE.has(d.seguridad) && d.rev !== "confirmado";
+
+function esquemaDanos(danos, { prefijo, clase, leyenda }) {
+  const usados = {};
+  const puntos = danos.map((d) => {
+    const base = PUNTO_ZONA[d.zona_id];
+    if (!base) return "";
+    const k = (usados[d.zona_id] = (usados[d.zona_id] || 0) + 1) - 1; // varios daños en la misma zona
+    const x = base[0] + (k % 2 ? 9 : 0), y = base[1] + Math.floor((k + 1) / 2) * 9 * (base[1] > 110 ? -1 : 1);
+    return `<g class="punto-dano ${clase(d)}" data-dano="${prefijo}${d.num}" tabindex="0" role="button" aria-label="Daño ${d.num}: ${h(d.zona)}">
+      <circle cx="${x}" cy="${y}" r="7.5"/><text x="${x}" y="${y + 3.2}" text-anchor="middle">${d.num}</text></g>`;
+  }).join("");
+  const sinZona = danos.filter((d) => !PUNTO_ZONA[d.zona_id]).length;
+  return `<div class="esquema-danos">
+    <svg id="esquema-${prefijo}" viewBox="0 0 140 220" role="img" aria-label="Coche visto desde arriba con los daños numerados">
+      <text x="70" y="9" text-anchor="middle" font-size="8" fill="#636368">DELANTE</text>
+      ${[[12, 30], [108, 30], [12, 150], [108, 150]].map(([x, y]) => `<rect x="${x}" y="${y}" width="20" height="40" rx="5" fill="#36373A"/>`).join("")}
+      <rect x="26" y="14" width="88" height="198" rx="28" fill="#fff" stroke="#8E8E93" stroke-width="2"/>
+      <path d="M38 50 Q70 40 102 50 L98 76 Q70 70 42 76 Z" fill="#dfe6f0"/>
+      <rect x="40" y="82" width="60" height="64" rx="10" fill="#f0f0f2"/>
+      <path d="M42 150 Q70 156 98 150 L100 170 Q70 178 40 170 Z" fill="#dfe6f0"/>
+      <rect x="10" y="66" width="10" height="7" rx="2" fill="#8E8E93"/><rect x="120" y="66" width="10" height="7" rx="2" fill="#8E8E93"/>
+      <text x="14" y="217" text-anchor="middle" font-size="7" font-weight="700" fill="#636368">IZQ.</text>
+      <text x="126" y="217" text-anchor="middle" font-size="7" font-weight="700" fill="#636368">DCHA.</text>
+      ${puntos}
+    </svg>
+    <ul class="leyenda-seg">${leyenda.map(([c, t]) => `<li><i class="${c}"></i>${t}</li>`).join("")}
+      <li class="nota-lado">Izq./dcha. del coche, como sentado al volante</li></ul>
+    ${sinZona ? `<p class="nota">${sinZona} sin zona en el dibujo: mira la lista.</p>` : ""}
+  </div>`;
+}
+
+function motivoNivel5(error) {
+  if (/api[_ ]?key|clave|credential|authentication|GEMINI/i.test(error)) return "Falta la clave de Gemini en el servidor (GEMINI_API_KEY en el archivo .env).";
+  if (/cuota|429|quota/i.test(error)) return "Se ha gastado la cuota gratuita de hoy del servicio que analiza el vídeo.";
+  if (/saturad|503|504|tiempo|timeout|tarda/i.test(error)) return "El servicio que analiza el vídeo está saturado ahora mismo: prueba otra vez en un minuto.";
+  if (/connect|network|red\b|resolve/i.test(error)) return "No hay conexión con el servicio que analiza el vídeo.";
+  if (/no se puede leer el vídeo/i.test(error)) return "El vídeo no se puede leer: grábalo otra vez.";
+  return "No se ha podido analizar el vídeo.";
+}
+
+// Una fila de la lista de daños (entrada o salida). `extra`: botones de revisión o marca de la comparación.
+function filaDano(d, { prefijo, clase, video, extra = "", etiqueta = null }) {
+  return `<li class="dano ${d.rev === "descartado" ? "descartado" : ""}" data-dano="${prefijo}${d.num}">
+    <span class="num ${clase(d)}">${d.num}</span>
+    <div class="dano-texto">
+      <b>${h(d.zona)}</b>
+      <span>${h(d.descripcion)}</span>
+      <span class="dano-meta">${etiqueta ?? `<span class="seg s-${NIVEL_SEG[d.seguridad]}">${h(d.seguridad)}</span>`}
+      ${(d.tiempos || []).map(([a, b]) => `<button type="button" class="ver-tiempo" data-video="${video}" data-t="${a}">▶ ${mmss(a)}${b > a ? `–${mmss(b)}` : ""}</button>`).join("")}</span>
+      ${extra}
+    </div>
+    ${d.fotograma ? `<img class="foto-dano" src="${urlArchivo(d.fotograma)}" alt="Foto del daño ${d.num}" loading="lazy">` : ""}
+  </li>`;
+}
+
+function botonesRevision(d) {
+  if (d.origen === "manual") {
+    return `<span class="revision"><button type="button" class="rev-btn quitar-manual" data-indice="${d.indice}">✕ Quitar</button></span>`;
+  }
+  const b = (est, txt) => `<button type="button" class="rev-btn ${d.rev === est ? "activo " + est : ""}" data-num="${d.num}"
+    data-estado="${d.rev === est ? "pendiente" : est}" aria-pressed="${d.rev === est}">${txt}</button>`;
+  return `<span class="revision">${b("confirmado", "✓ Confirmar")}${b("descartado", "✕ No es daño")}</span>`;
+}
+
+function formularioDano() {
+  if (!anadiendoDano) return `<button type="button" class="boton secundario anadir-dano" id="abrir-anadir">+ Añadir un daño que falte</button>`;
+  return `<form class="form-dano" id="form-dano">
+    <p class="nota">Toca en el dibujo del coche dónde está, o elige la zona:</p>
+    <select id="zona-dano" required>${Object.entries(NOMBRE_ZONA).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
+    <input id="desc-dano" required maxlength="200" placeholder="Qué se ve (p. ej. rayada larga)" autocomplete="off">
+    <div class="form-botones"><button type="button" class="boton secundario" id="cancelar-anadir">Cancelar</button>
+      <button class="boton" type="submit">Añadir</button></div>
+  </form>`;
+}
+
+function seccionCarroceria(inf) {
+  if (!inf.video) {
+    const c = capturas.video; // el vídeo pesa: puede seguir subiendo cuando ya estamos aquí
+    if (c?.estado === "subiendo") {
+      return `<div class="tarjeta carroceria"><p><b>Subiendo el vídeo…</b></p>
+        <div class="subiendo"><div data-progreso="video" style="width:${Math.round((c.progreso || 0) * 100)}%"></div></div>
+        <p class="nota">Después se buscan los daños (1-2 minutos).</p></div>`;
+    }
+    if (c?.estado === "ok") {
+      return `<div class="tarjeta carroceria"><div class="analizando-video"><div class="spinner" role="progressbar" aria-label="Empezando"></div>
+        <p><b>Vídeo subido</b><br><small>Empezando a buscar daños…</small></p></div></div>`;
+    }
+    if (c?.estado === "error") {
+      return `<div class="tarjeta carroceria"><div class="aviso">${ICONO.aviso} No se ha podido subir el vídeo.
+        <button class="boton secundario" data-clave="video" style="margin-top:8px;width:100%">Reintentar</button></div></div>`;
+    }
+    return `<div class="tarjeta">Sin vídeo</div>`;
+  }
+  const ficha = inf.ficha;
+  const video = `<video id="video-360" src="${inf.video}" controls playsinline preload="metadata"></video>`;
+  if (inf.ficha_estado === "analizando" || (!ficha && inf.ficha_estado !== "listo")) {
+    return `<div class="tarjeta carroceria">${video}
+      <div class="analizando-video"><div class="spinner" role="progressbar" aria-label="Analizando"></div>
+      <p><b>Buscando daños en el vídeo…</b><br><small>${inf.avisos_n5?.entrada ? h(inf.avisos_n5.entrada) : "Suele tardar 1-2 minutos. Puedes ir enseñando los neumáticos."}</small></p></div></div>`;
+  }
+  if (!ficha || ficha.errores?.length) {
+    const err = ficha?.errores?.[0] || "";
+    return `<div class="tarjeta carroceria">${video}
+      <div class="aviso">${ICONO.aviso} ${h(motivoNivel5(err))}
+        <button class="boton secundario" id="reanalizar" style="margin-top:8px;width:100%">Volver a analizar</button></div>
+      ${err ? `<details><summary>Detalle técnico</summary><p class="nota">${h(err)}</p></details>` : ""}</div>`;
+  }
+  const todos = danosEntrada(inf);
+  const posibles = todos.filter((d) => esPosible(d) && d.rev !== "descartado");
+  const danos = todos.filter((d) => !esPosible(d));
+  const vigentes = danos.filter((d) => d.rev !== "descartado");
+  const n = vigentes.length;
+  const pendientes = danos.filter((d) => d.origen === "ia" && !d.rev).length;
+  const coche = [ficha.vehiculo, ficha.matricula].filter(Boolean).map(h).join(" · ");
+  return `<div class="tarjeta carroceria">
+    ${coche ? `<p class="nota">${coche}</p>` : ""}
+    <p class="total-danos ${n ? "" : "limpio"}">${n ? `<b>${n}</b> ${n === 1 ? "daño" : "daños"} en la ficha` : `${ICONO.ok} Sin daños claros en el vídeo`}</p>
+    ${pendientes ? `<p class="nota revisa">Revisa con el cliente: confirma o descarta los ${pendientes} que ha propuesto la app.</p>` : danos.length ? `<p class="nota">${ICONO.ok} Ficha revisada.</p>` : ""}
+    ${esquemaDanos(vigentes, { prefijo: "e", clase: claseEntrada, leyenda: [["s-alta", "Confirmado / seguro"], ["s-media", "Probable"], ["s-baja", "Dudoso"]] })}
+    ${video}
+    ${danos.length ? `<ol class="danos">${danos.map((d) => filaDano(d, {
+      prefijo: "e", clase: claseEntrada, video: "video-360", extra: botonesRevision(d),
+      etiqueta: d.origen === "manual" ? `<span class="seg manual">Añadido a mano</span>` : null,
+    })).join("")}</ol>` : ""}
+    ${posibles.length ? `<details class="posibles"><summary>${posibles.length} ${posibles.length === 1 ? "marca poco clara" : "marcas poco claras"} sin confirmar
+        <small>(no cuentan como daños: míralas a simple vista y confírmalas solo si lo son)</small></summary>
+      <ol class="danos">${posibles.map((d) => filaDano(d, { prefijo: "e", clase: claseEntrada, video: "video-360", extra: botonesRevision(d) })).join("")}</ol>
+    </details>` : ""}
+    ${formularioDano()}
+    <a class="enlace txt-ficha" href="${API}/inspecciones/${encodeURIComponent(estado.id)}/ficha.txt" download>Descargar la ficha en formato RODI (.txt)</a>
+    ${ficha.notas?.length ? `<details><summary>Notas del análisis</summary><ul class="nota">${ficha.notas.map((x) => `<li>${h(x)}</li>`).join("")}</ul></details>` : ""}
+  </div>
+  ${seccionSalida(inf)}`;
+}
+
+// Extra del nivel 5: vídeo a la SALIDA del taller y qué daños son nuevos.
+const ESTADO_COMP = { nuevo: ["s-alta", "Nuevo"], revisar: ["s-media", "Revisar"], ya_estaba: ["s-baja", "Ya estaba"] };
+
+function seccionSalida(inf) {
+  const cab = `<h2>Salida del taller <small class="extra">extra</small></h2>`;
+  if (!inf.video_salida) {
+    if (subidaSalida?.error) {
+      return `${cab}<div class="tarjeta"><div class="aviso">${ICONO.aviso} No se ha podido subir el vídeo de salida: ${h(subidaSalida.error)}</div>${botonesSalida()}</div>`;
+    }
+    if (subidaSalida) {
+      return `${cab}<div class="tarjeta"><p><b>Subiendo el vídeo de salida…</b></p>
+        <div class="subiendo"><div id="progreso-salida" style="width:${Math.round((subidaSalida.progreso || 0) * 100)}%"></div></div></div>`;
+    }
+    return `${cab}<div class="tarjeta"><p>Al devolver el coche, graba otra vuelta igual: la app marca qué daños son <b>nuevos</b>
+      y cuáles ya estaban a la entrada («¿esta rayada ya estaba?»).</p>${botonesSalida()}</div>`;
+  }
+  const ficha = inf.ficha_salida;
+  const video = `<video id="video-salida" src="${inf.video_salida}" controls playsinline preload="metadata"></video>`;
+  if (inf.ficha_salida_estado === "analizando" || !ficha) {
+    return `${cab}<div class="tarjeta carroceria">${video}<div class="analizando-video"><div class="spinner" role="progressbar" aria-label="Analizando"></div>
+      <p><b>Comparando con la entrada…</b><br><small>${inf.avisos_n5?.salida ? h(inf.avisos_n5.salida) : "Suele tardar 1-2 minutos."}</small></p></div></div>`;
+  }
+  if (ficha.errores?.length) {
+    return `${cab}<div class="tarjeta carroceria">${video}<div class="aviso">${ICONO.aviso} ${h(motivoNivel5(ficha.errores[0]))}
+      <button class="boton secundario" id="reanalizar-salida" style="margin-top:8px;width:100%">Volver a analizar</button></div></div>`;
+  }
+  const comp = Object.fromEntries((inf.comparacion || []).map((c) => [c.num_salida, c]));
+  const clase = (d) => ESTADO_COMP[comp[d.num]?.estado || "nuevo"][0];
+  const claros = ficha.desperfectos.filter((d) => !SEG_POSIBLE.has(d.seguridad));
+  const pocoClaros = ficha.desperfectos.length - claros.length;
+  const nuevos = claros.filter((d) => comp[d.num]?.estado === "nuevo").length;
+  const revisar = claros.filter((d) => comp[d.num]?.estado === "revisar").length;
+  return `${cab}<div class="tarjeta carroceria">
+    <p class="total-danos ${nuevos ? "" : "limpio"}">${nuevos ? `<b>${nuevos}</b> ${nuevos === 1 ? "daño nuevo" : "daños nuevos"} respecto a la entrada`
+      : `${ICONO.ok} Ningún daño nuevo respecto a la entrada`}</p>
+    ${revisar ? `<p class="nota revisa">${revisar} en una zona donde ya había algo: compruébalo a simple vista.</p>` : ""}
+    ${pocoClaros ? `<p class="nota">${pocoClaros} ${pocoClaros === 1 ? "marca poco clara no se compara" : "marcas poco claras no se comparan"}.</p>` : ""}
+    ${claros.length ? esquemaDanos(claros, { prefijo: "s", clase, leyenda: Object.values(ESTADO_COMP) }) : ""}
+    ${video}
+    ${claros.length ? `<ol class="danos">${claros.map((d) => {
+      const c = comp[d.num];
+      const [cl, texto] = ESTADO_COMP[c?.estado || "nuevo"];
+      return filaDano(d, { prefijo: "s", clase, video: "video-salida",
+        etiqueta: `<span class="seg ${cl}">${texto}${c?.num_entrada ? ` (entrada nº ${c.num_entrada})` : ""}</span>` });
+    }).join("")}</ol>` : ""}
+    <label class="enlace galeria">¿Otro vídeo de salida? <u>Elegir otro</u><input type="file" id="captura-salida-galeria" accept="video/*"></label>
+  </div>`;
+}
+
+const botonesSalida = () => `<div class="botones-salida">
+  <label class="boton">${ICONO.video} Grabar salida<input type="file" id="captura-salida" accept="video/*" capture="environment"></label>
+  <label class="boton secundario">Elegir vídeo<input type="file" id="captura-salida-galeria" accept="video/*"></label></div>
+  ${videosEjemplo.length ? `<p class="nota">O un vídeo de ejemplo:</p>${chipsEjemplo(true)}` : ""}`;
+
+// Botones con los vídeos de ejemplo (⚡ = ya analizado: sale al instante y sin gastar cuota).
+const chipsEjemplo = (salida = false) => `<div class="chips-ejemplo">${videosEjemplo.map((v) =>
+  `<button type="button" class="chip-ejemplo" data-ejemplo="${h(v.nombre)}" data-salida="${salida ? 1 : 0}">${v.analizado ? "⚡ " : ""}${h(v.nombre)}</button>`).join("")}</div>`;
+
+async function usarEjemplo(nombre, salida) {
+  document.querySelectorAll(".chip-ejemplo").forEach((b) => (b.disabled = true));
+  try {
+    servidor = await api(`/inspecciones/${estado.id}/video-ejemplo`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre, salida }) });
+  } catch (e) {
+    alert("No se ha podido usar el vídeo de ejemplo: " + e.message);
+    return pintar();
+  }
+  if (salida) {
+    informeActual = await api(`/inspecciones/${estado.id}/informe`).catch(() => informeActual);
+    return pintar();
+  }
+  capturas.video = { estado: "ok", progreso: 1, url: null };
+  informeActual = null;
+  irAlFinal();
+}
+
+async function subirSalida(archivo) {
+  subidaSalida = { progreso: 0 };
+  pintar();
+  try {
+    servidor = await subir(`/inspecciones/${estado.id}/video-salida`, { video: [archivo, archivo.name || "salida.mp4"] }, (p) => {
+      subidaSalida.progreso = p;
+      const barra = document.getElementById("progreso-salida");
+      if (barra) barra.style.width = `${Math.round(p * 100)}%`;
+    });
+    subidaSalida = null;
+    informeActual = await api(`/inspecciones/${estado.id}/informe`);
+  } catch (e) {
+    subidaSalida = { error: e.message };
+  }
+  pintar();
+}
+
+// Cambios del recepcionista en la ficha: se guardan y se vuelve a pedir el informe (la comparación depende de ellos).
+async function cambiarFicha(ruta, opciones) {
+  try {
+    servidor = await api(ruta, { headers: { "Content-Type": "application/json" }, ...opciones });
+    informeActual = await api(`/inspecciones/${estado.id}/informe`);
+    pintar();
+  } catch (e) { alert("No se ha podido guardar el cambio: " + e.message); }
+}
+
+function elegirDano(clave, { saltar = false } = {}) {
+  document.querySelectorAll("[data-dano]").forEach((el) => el.classList.toggle("elegido", el.dataset.dano === String(clave)));
+  const item = document.querySelector(`.dano[data-dano="${clave}"]`);
+  if (saltar) {
+    const b = item?.querySelector(".ver-tiempo");
+    if (b) verEnVideo(+b.dataset.t, b.dataset.video);
+  }
+  item?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  vibrar(15);
+}
+
+function verEnVideo(t, id = "video-360") {
+  const v = document.getElementById(id);
+  if (!v) return;
+  v.currentTime = Math.max(0, t - 0.5); // medio segundo antes, para verlo llegar
+  v.play().catch(() => {});
+  v.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// Zona más cercana a un toque en el dibujo del coche (para añadir un daño a mano).
+function zonaEnDibujo(svg, evento) {
+  const p = svg.createSVGPoint();
+  p.x = evento.clientX; p.y = evento.clientY;
+  const q = p.matrixTransform(svg.getScreenCTM().inverse());
+  let mejor = null, dist = Infinity;
+  for (const [zona, [x, y]] of Object.entries(PUNTO_ZONA)) {
+    const d = (x - q.x) ** 2 + (y - q.y) ** 2;
+    if (d < dist) { dist = d; mejor = zona; }
+  }
+  return mejor;
+}
+
+// Pantalla «Daños de carrocería»: la ficha del nivel 5 (en el modo vehículo se abre desde el coche).
+const botonFichaPdf = (inf) => (inf.analizando || !inf.ficha || inf.ficha.errores?.length ? "" :
+  `<a class="boton secundario boton-pdf" href="ficha.html?id=${encodeURIComponent(estado.id)}&imprimir=1" target="_blank" rel="noopener">${ICONO.pdf} Ficha PDF</a>`);
+
+function textoBotonDanos() {
+  const f = servidor?.ficha;
+  if (servidor?.ficha_estado === "analizando" || (capturas.video && capturas.video.estado !== "ok")) return "Daños: analizando…";
+  if (!f || f.errores?.length) return "Daños de carrocería";
+  const n = (f.desperfectos || []).filter((d) => !["Baja", "Media-baja"].includes(d.seguridad)).length;
+  return `Daños de carrocería (${n})`;
+}
+
+function vistaDanos() {
+  if (!informeActual) return `<p class="paso">Carrocería</p><h1>Cargando la ficha…</h1>`;
+  const inf = informeActual;
+  return `
+    <p class="paso">Ficha de entrada${inf.matricula ? ` · ${h(inf.matricula)}` : ""}</p>
+    <h1>Daños de carrocería</h1>
+    ${seccionCarroceria(inf)}
+    <div class="acciones">
+      ${estado.modo === "vehiculo" ? `<button class="boton secundario" id="volver-coche">← Coche</button>` : `<button class="boton secundario" id="nueva">Otro vehículo</button>`}
+      ${botonFichaPdf(inf)}
+    </div>`;
+}
+
+async function verDanos() {
+  estado.fin = estado.fin || Date.now();
+  informeActual = null;
+  irA(idx("danos"));
+  try {
+    informeActual = await api(`/inspecciones/${estado.id}/informe`);
+  } catch (e) { alert("No se ha podido cargar la ficha de daños: " + e.message); return; }
+  if (pasos[estado.paso].tipo === "danos") pintar();
+}
 
 function esquemaCoche(posActiva) {
   // Vista cenital, morro hacia arriba. Rueda en curso en azul; analizadas, con el color del semáforo.
@@ -485,6 +847,8 @@ function vistaInicio() {
       <p>Neumáticos analizados con la cámara del móvil: profundidad, ficha del neumático e informe para el cliente.</p></div>
     <h2>¿Qué vas a revisar?</h2>
     <button class="opcion" id="modo-vehiculo"><span><b>El vehículo completo</b><br><small>Coche con las 4 ruedas: 4 fotos por rueda + vídeo opcional · unos 2-3 minutos</small></span>
+    </button>
+    <button class="opcion" id="modo-carroceria"><span><b>Solo la carrocería</b><br><small>Vídeo dando la vuelta al coche (o uno de ejemplo) → ficha de daños · 1 minuto</small></span>
     </button>
     <button class="opcion" id="modo-neumatico"><span><b>Un neumático</b><br><small>1 foto de las letras + 3 de la banda (testigo de desgaste) · menos de 1 minuto</small></span>
     </button>
@@ -810,6 +1174,7 @@ function vistaCoche() {
     </div>
     <div class="acciones">
       <button class="boton secundario" id="ir-video">Vídeo 360°${capturas.video?.estado === "ok" ? " ✓" : ""}</button>
+      ${capturas.video || servidor?.video ? `<button class="boton secundario" id="ver-danos">${textoBotonDanos()}</button>` : ""}
       ${botonPdf(!medidas.length)}
     </div>`;
 }
@@ -836,16 +1201,19 @@ async function enviarSemaforo(manual = false) {
 }
 
 function vistaVideo() {
+  const soloCarroceria = estado.modo === "carroceria";
   return `
-    <p class="paso">Último paso · Carrocería</p>
+    <p class="paso">${soloCarroceria ? "Carrocería" : "Último paso · Carrocería"}</p>
     <h1>Vídeo de 360°</h1>
     ${esquemaCoche(null)}
     <ol class="instrucciones">
       <li>Móvil en <b>vertical</b>, a 1-2 metros del coche.</li>
       <li>Empieza por el <b>lateral derecho</b> y da <b>una vuelta completa</b> despacio (≈ 1 minuto).</li>
     </ol>
+    <label class="enlace galeria">¿Ya tienes el vídeo grabado? <u>Elígelo de la galería</u><input type="file" id="captura-galeria" accept="video/*"></label>
+    ${videosEjemplo.length ? `<div class="ejemplos"><p class="nota">O usa un vídeo de ejemplo de RODI <small>(⚡ = al instante)</small>:</p>${chipsEjemplo()}</div>` : ""}
     <div class="acciones">
-      <button class="boton secundario" id="saltar-video">Saltar</button>
+      ${soloCarroceria ? `<button class="boton secundario" id="atras">←</button>` : `<button class="boton secundario" id="saltar-video">Saltar</button>`}
       <label class="boton">Grabar vídeo<input type="file" id="captura" accept="video/*" capture="environment"></label>
     </div>`;
 }
@@ -921,8 +1289,7 @@ function vistaInforme() {
     ${inf.completa ? "" : `<p class="nota">Falta: ${inf.faltan.map(h).join(", ")}</p>`}
     ${cli?.html ? `<details><summary>Informe completo para el cliente</summary><iframe class="informe-html" sandbox title="Informe para el cliente" srcdoc="${h(cli.html)}"></iframe></details>` : ""}
     <h2>Carrocería (vídeo 360°)</h2>
-    <div class="tarjeta">${inf.video ? `<video src="${inf.video}" controls playsinline preload="metadata" style="width:100%;border-radius:10px"></video>` : "Sin vídeo"}
-      <p class="nota">Detección de daños: próximamente (nivel 5).</p></div>
+    ${seccionCarroceria(inf)}
     <div class="acciones"><button class="boton secundario" id="nueva">Nuevo vehículo</button>${botonPdf(false)}</div>`;
 }
 
@@ -930,13 +1297,13 @@ function vistaInforme() {
 // El sensor de inclinación tarda un momento en dar la primera lectura: si estamos en una foto de banda, repintar.
 Nivel.est.alAparecer = () => { const p = pasos[estado.paso]; if (esBanda(p) && camara.stream && !marcando) pintar(); };
 
-const VISTAS = { coche: vistaCoche, inicio: vistaInicio, foto: vistaFoto, video: vistaVideo, resumen: vistaResumen, resultado: vistaResultado, informe: vistaInforme };
+const VISTAS = { danos: vistaDanos, coche: vistaCoche, inicio: vistaInicio, foto: vistaFoto, video: vistaVideo, resumen: vistaResumen, resultado: vistaResultado, informe: vistaInforme };
 
 function pintar() {
   const p = pasos[estado.paso];
   if (p.tipo !== "foto") apagarCamara();
   // En las pantallas finales los problemas ya salen en la lista: fuera el aviso flotante.
-  if (["resumen", "resultado", "informe"].includes(p.tipo)) document.getElementById("aviso-flotante").hidden = true;
+  if (["resumen", "resultado", "informe", "danos"].includes(p.tipo)) document.getElementById("aviso-flotante").hidden = true;
   $app.innerHTML = VISTAS[p.tipo](p);
   const vb = document.getElementById("volver-barra");
   if (vb) vb.hidden = p.tipo === "inicio" && !marcando;
@@ -985,6 +1352,9 @@ function conectar(p) {
   on("atras", anterior);
   on("modo-neumatico", () => empezar("neumatico"));
   on("modo-vehiculo", () => empezar("vehiculo"));
+  on("modo-carroceria", () => empezar("carroceria"));
+  on("ver-danos", verDanos);
+  on("volver-coche", () => irA(idx("coche")));
   on("continuar", () => irA(Math.min(pasoPendiente, pasos.length - 1)));
   on("nueva", nuevaRevision);
   on("ver-informe", verInforme);
@@ -1032,6 +1402,68 @@ function conectar(p) {
       b.disabled = false; b.textContent = "Listo, está apoyado"; err.textContent = e.message; err.hidden = false;
     });
   });
+
+  // Nivel 5: daños de carrocería (puntos del esquema, lista, tiempos del vídeo, fotos).
+  document.querySelectorAll(".punto-dano").forEach((g) => {
+    g.onclick = (e) => { e.stopPropagation(); elegirDano(g.dataset.dano, { saltar: true }); };
+    g.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); g.onclick(e); } };
+  });
+  document.querySelectorAll(".dano").forEach((li) => (li.onclick = (e) => {
+    if (e.target.closest(".ver-tiempo, .foto-dano, .rev-btn")) return;
+    elegirDano(li.dataset.dano);
+  }));
+  document.querySelectorAll(".ver-tiempo").forEach((b) => (b.onclick = () => {
+    elegirDano(b.closest(".dano").dataset.dano);
+    verEnVideo(+b.dataset.t, b.dataset.video);
+  }));
+  document.querySelectorAll(".foto-dano").forEach((img) => (img.onclick = () => img.classList.toggle("grande")));
+  const relanzar = (ruta, campo) => async () => {
+    try {
+      servidor = await api(ruta, { method: "POST" });
+      informeActual = { ...informeActual, [campo]: "analizando", analizando: true };
+      pintar();
+    } catch (e) { alert("No se ha podido relanzar el análisis: " + e.message); }
+  };
+  on("reanalizar", relanzar(`/inspecciones/${estado.id}/video/analizar`, "ficha_estado"));
+  on("reanalizar-salida", relanzar(`/inspecciones/${estado.id}/video-salida/analizar`, "ficha_salida_estado"));
+
+  // Revisión del recepcionista: confirmar / descartar / quitar / añadir daños.
+  document.querySelectorAll(".rev-btn[data-num]").forEach((b) => (b.onclick = () => {
+    vibrar(20);
+    cambiarFicha(`/inspecciones/${estado.id}/ficha/revision/${b.dataset.num}`, { method: "PUT", body: JSON.stringify({ estado: b.dataset.estado }) });
+  }));
+  document.querySelectorAll(".quitar-manual").forEach((b) => (b.onclick = () => {
+    if (confirm("¿Quitar este daño de la ficha?")) cambiarFicha(`/inspecciones/${estado.id}/ficha/manuales/${b.dataset.indice}`, { method: "DELETE" });
+  }));
+  on("abrir-anadir", () => { anadiendoDano = true; pintar(); document.getElementById("form-dano")?.scrollIntoView({ block: "center" }); });
+  on("cancelar-anadir", () => { anadiendoDano = false; pintar(); });
+  const form = document.getElementById("form-dano");
+  if (form) {
+    document.getElementById("desc-dano").focus({ preventScroll: true });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      anadiendoDano = false;
+      cambiarFicha(`/inspecciones/${estado.id}/ficha/manuales`, { method: "POST", body: JSON.stringify({
+        zona_id: document.getElementById("zona-dano").value, descripcion: document.getElementById("desc-dano").value.trim() }) });
+    };
+    const svg = document.getElementById("esquema-e");
+    if (svg) {
+      svg.classList.add("eligiendo");
+      svg.onclick = (e) => {
+        const zona = zonaEnDibujo(svg, e);
+        if (zona) { document.getElementById("zona-dano").value = zona; vibrar(15); }
+      };
+    }
+  }
+  document.querySelectorAll(".chip-ejemplo").forEach((b) => (b.onclick = () => usarEjemplo(b.dataset.ejemplo, b.dataset.salida === "1")));
+  document.querySelectorAll("#captura-salida, #captura-salida-galeria").forEach((input) => (input.onchange = () => {
+    const f = input.files && input.files[0];
+    if (f) subirSalida(f);
+  }));
+
+  // Vídeo 360° elegido de la galería (en vez de grabarlo ahora).
+  const galeria = document.getElementById("captura-galeria");
+  if (galeria) galeria.onchange = () => { const f = galeria.files && galeria.files[0]; if (f) trasCaptura(p, f, null); };
 
   // Cámara del sistema (sin HTTPS o sin permiso) o archivo subido.
   const archivoSubido = document.getElementById("subir-archivo");
@@ -1171,7 +1603,8 @@ async function empezar(modo) {
     servidor = insp; pasoPendiente = 0; informeActual = null; marcando = null;
     estado = { id: insp.id, modo, matricula: insp.matricula, inicio: Date.now(), fin: null, paso: 0 };
     pasos = construirPasos(modo);
-    if (hayCamaraIntegrada()) await encenderCamara(); // pedir permiso con el toque del usuario
+    // pedir permiso de cámara con el toque del usuario (el vídeo usa la cámara del sistema: no hace falta)
+    if (modo !== "carroceria" && hayCamaraIntegrada()) await encenderCamara();
     await permisoNivel;
     irA(1);
   } catch (e) {
@@ -1193,7 +1626,7 @@ async function verInforme() {
 
 function nuevaRevision() {
   for (const k of Object.keys(capturas)) delete capturas[k];
-  informeActual = null; servidor = null; pasoPendiente = 0; marcando = null;
+  informeActual = null; servidor = null; pasoPendiente = 0; marcando = null; anadiendoDano = false; subidaSalida = null;
   estado = { id: null, modo: "vehiculo", matricula: "", inicio: null, fin: null, paso: 0 };
   pasos = construirPasos("vehiculo");
   localStorage.removeItem(CLAVE_LOCAL);
@@ -1215,7 +1648,11 @@ async function recuperar() {
       }
     }
     if (insp.video) capturas.video = { estado: "ok", progreso: 1, url: `${API}/inspecciones/${insp.id}/archivos/${insp.video}` };
-    if (pasos[estado.paso]?.tipo === "informe") estado.paso = estado.modo === "vehiculo" ? idx("coche") : Math.max(1, idx("resumen"));
+    if (["informe", "danos"].includes(pasos[estado.paso]?.tipo) && estado.modo !== "carroceria") {
+      estado.paso = estado.modo === "vehiculo" ? idx("coche") : Math.max(1, idx("resumen"));
+    }
+    // «Solo carrocería»: si el vídeo ya está subido se vuelve a la ficha; si no, a grabarlo.
+    if (estado.modo === "carroceria") estado.paso = insp.video ? idx("danos") : idx("video");
   } catch {
     localStorage.removeItem(CLAVE_LOCAL);
   }
@@ -1232,9 +1669,16 @@ setInterval(() => {
   el.classList.toggle("tarde", seg > OBJETIVO_SEG[estado.modo]);
 }, 500);
 
+// Vídeos de ejemplo del servidor (data/videos-360, los de RODI): para la demo sin coche.
+api("/videos-ejemplo").then((v) => {
+  videosEjemplo = v;
+  if (["video", "danos", "informe"].includes(pasos[estado.paso]?.tipo)) pintar();
+}).catch(() => {});
+
 recuperar().then(() => {
   // Revisión reciente (p. ej. Android recargó al volver de la cámara): se sigue sin preguntar.
   const reciente = estado.inicio && !estado.fin && Date.now() - estado.inicio < 15 * 60 * 1000;
+  if (estado.id && reciente && estado.modo === "carroceria" && servidor?.video) return verDanos(); // directo a la ficha
   if (estado.id && estado.paso > 0 && reciente) return pintar();
   pasoPendiente = estado.paso;
   estado.paso = 0;

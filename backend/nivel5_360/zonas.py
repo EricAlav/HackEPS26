@@ -98,3 +98,39 @@ def compatibles(a: ZonaCoche | None, b: ZonaCoche | None) -> bool:
     ea, eb = extremo(a), extremo(b)
     mismo_lado = la == lb or "centro" in (la, lb)
     return mismo_lado and ea is not None and ea == eb
+
+
+# Nombre de cada zona para la ficha (daños añadidos a mano por el recepcionista).
+NOMBRE_ZONA: dict[ZonaCoche, str] = {
+    ZonaCoche.paragolpes_del_izq: "Paragolpes delantero, esquina izquierda",
+    ZonaCoche.paragolpes_del_centro: "Paragolpes delantero, centro",
+    ZonaCoche.paragolpes_del_der: "Paragolpes delantero, esquina derecha",
+    ZonaCoche.paragolpes_tras_izq: "Paragolpes trasero, esquina izquierda",
+    ZonaCoche.paragolpes_tras_centro: "Paragolpes trasero, centro",
+    ZonaCoche.paragolpes_tras_der: "Paragolpes trasero, esquina derecha",
+    ZonaCoche.capo: "Capó",
+    ZonaCoche.techo: "Techo",
+    ZonaCoche.porton: "Portón trasero",
+    ZonaCoche.aleta_del_izq: "Aleta delantera izquierda",
+    ZonaCoche.aleta_del_der: "Aleta delantera derecha",
+    ZonaCoche.aleta_tras_izq: "Aleta trasera izquierda",
+    ZonaCoche.aleta_tras_der: "Aleta trasera derecha",
+    ZonaCoche.puerta_del_izq: "Puerta delantera izquierda",
+    ZonaCoche.puerta_del_der: "Puerta delantera derecha",
+    ZonaCoche.puerta_tras_izq: "Puerta trasera izquierda",
+    ZonaCoche.puerta_tras_der: "Puerta trasera derecha",
+    ZonaCoche.estribo_izq: "Estribo izquierdo",
+    ZonaCoche.estribo_der: "Estribo derecho",
+    ZonaCoche.retrovisor_izq: "Retrovisor izquierdo",
+    ZonaCoche.retrovisor_der: "Retrovisor derecho",
+    ZonaCoche.faro_izq: "Faro izquierdo",
+    ZonaCoche.faro_der: "Faro derecho",
+    ZonaCoche.piloto_izq: "Piloto trasero izquierdo",
+    ZonaCoche.piloto_der: "Piloto trasero derecho",
+    ZonaCoche.rueda_del_izq: "Rueda delantera izquierda",
+    ZonaCoche.rueda_del_der: "Rueda delantera derecha",
+    ZonaCoche.rueda_tras_izq: "Rueda trasera izquierda",
+    ZonaCoche.rueda_tras_der: "Rueda trasera derecha",
+    ZonaCoche.parabrisas: "Parabrisas",
+    ZonaCoche.luneta: "Luneta trasera",
+}
