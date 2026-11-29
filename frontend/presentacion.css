@@ -210,6 +210,30 @@ kbd { background: rgba(255,255,255,.15); border-radius: 5px; padding: 1px 7px; f
 .cuadricula { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2em 2em; flex: 1; align-content: center; }
 .cuadricula .cifra { background: rgba(255,255,255,.05); border-radius: 1em; padding: 1em 1.2em; border-left: .3em solid var(--amarillo); }
 
+/* 10b · Qué hacer según el desgaste */
+.guia { display: grid; grid-template-columns: 1.05fr 1fr; gap: 1.4em; flex: 1; min-height: 0; }
+.guia-lista { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: .6em; }
+.guia-item { border: 2px solid transparent; background: #fff; border-radius: .8em; padding: .4em .5em .5em; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .2em; transition: transform .2s, border-color .2s, box-shadow .2s; min-height: 0; }
+.guia-item svg { width: 100%; flex: 1; min-height: 0; }
+.guia-item b { font: 700 .9em var(--titulos); text-align: center; }
+.guia-item:hover { transform: translateY(-.15em); }
+.guia-item.activo { border-color: var(--amarillo); box-shadow: 0 .5em 1.2em rgba(0,0,0,.1); }
+.guia-detalle { background: var(--negro); color: #fff; border-radius: 1em; padding: 1em 1.3em; display: flex; flex-direction: column; gap: .4em; min-height: 0; overflow: hidden; }
+.guia-detalle .guia-dibujo { background: #fff; border-radius: .7em; padding: .3em; }
+.guia-detalle .guia-dibujo svg { width: 100%; height: 7.5em; display: block; }
+.guia-detalle small { display: block; font: 700 .72em var(--titulos); text-transform: uppercase; letter-spacing: .14em; color: var(--amarillo); margin-top: .5em; }
+.guia-causa { margin: .1em 0 0; font-size: 1.05em; }
+.guia-acciones { margin: .2em 0 0; padding-left: 1.3em; }
+.guia-acciones li { margin: .1em 0; }
+.guia-tags { display: flex; flex-wrap: wrap; gap: .35em; margin-top: .3em; }
+.guia-tags span { background: rgba(246,208,0,.15); border: 1px solid var(--amarillo); color: var(--amarillo); border-radius: 99px; padding: .15em .7em; font-size: .82em; }
+.g-svg { display: block; }
+.g-goma { fill: #2b2b2f; }
+.g-gastado { fill: rgba(224,60,49,.28); stroke: #E03C31; stroke-width: 1; stroke-dasharray: 3 2; }
+.g-nuevo { stroke: #8E8E93; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.g-t { font: 600 11px var(--titulos); fill: #636368; }
+.g-mm { font: 800 13px var(--titulos); fill: #1F1F22; }
+
 /* Navegación y paneles */
 .nav { position: fixed; right: 1em; bottom: 1.1em; z-index: 5; display: flex; gap: .3em; align-items: center; background: rgba(20,20,22,.82); color: #fff; border-radius: 99px; padding: .3em .5em; font: 600 13px var(--titulos); backdrop-filter: blur(6px); opacity: .35; transition: opacity .2s; }
 .nav:hover, .nav:focus-within { opacity: 1; }
