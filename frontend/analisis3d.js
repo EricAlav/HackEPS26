@@ -71,7 +71,9 @@ export async function abrir(e) {
   corteImg = null;
   ultimoCorte = null;
   ultimaDistancia = null;
-  $("a3-modelo").value = "original";
+  document.body.classList.remove("solo-vista");
+  ponerOpciones("trozo", "original");
+  $("a3-titulo").textContent = "Análisis del escaneo";
   $("a3-modelo").disabled = true;
   pintarEstado("Analizando el escaneo en el servidor…");
   await consultar();
@@ -199,10 +201,41 @@ function elegirHerramienta(h) {
   $("a3-ayuda-herr").textContent = ayuda[h];
 }
 
+// Opciones del selector de modelo: una rueda entera es solo para verla.
+const OPCIONES = {
+  trozo: [["original", "Modelo original"], ["limpio", "Modelo limpio (sin suelo ni sueltos)"], ["banda", "Banda reconstruida (huecos rellenados)"]],
+  rueda: [["rueda", "Rueda reconstruida (completa)"], ["original", "Escaneo original"]],
+};
+
+function ponerOpciones(tipo, elegida) {
+  const sel = $("a3-modelo");
+  sel.innerHTML = OPCIONES[tipo].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  sel.value = elegida;
+}
+
+export function soloVista() {
+  return res?.tipo === "rueda entera";
+}
+
 function pintarTodo() {
+  $("a3-modelo").disabled = false;
+  if (soloVista()) {
+    // Rueda entera: objeto para ver, sin medidas ni fiabilidad. Se abre la reconstruida.
+    document.body.classList.add("solo-vista");
+    $("a3-titulo").textContent = "Rueda entera";
+    $("a3-estado").innerHTML = "Vista 3D completa (los huecos del escaneo están reconstruidos). Gírala con un dedo y acerca con dos. Las medidas del dibujo se toman con los escaneos de cerca de la banda.";
+    $("a3-estado").classList.remove("error");
+    $("a3-estado").hidden = false;
+    $("a3-cuerpo").hidden = true;
+    if (res.modelos?.rueda) {
+      ponerOpciones("rueda", "rueda");
+      alCambiarModelo?.(res.modelos.rueda);
+    } else ponerOpciones("rueda", "original");
+    return;
+  }
+  document.body.classList.remove("solo-vista");
   $("a3-estado").hidden = true;
   $("a3-cuerpo").hidden = false;
-  $("a3-modelo").disabled = false;
   pintarInforme();
   pintarImagenes();
   pintarPerfil();

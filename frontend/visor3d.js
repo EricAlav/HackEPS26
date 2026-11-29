@@ -16,7 +16,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
-import * as analisis from "./analisis3d.js?v=2";
+import * as analisis from "./analisis3d.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,6 +86,7 @@ let marcador = null;
 let carga = 0; // para descartar cargas viejas
 let raiz = null; // el modelo tal como viene del archivo (sus coordenadas son las del servidor)
 let puntosHerr = []; // marcas de las herramientas distancia / corte
+let soloVista = false; // rueda entera: se ve, pero no se mide
 
 function estado(txt) {
   $("estado").textContent = txt || "";
@@ -175,8 +176,9 @@ async function abrir(id, variante = null) {
   // variante: URL de un GLB del análisis (limpio o banda reconstruida) en lugar del original.
   let esc = escaneos.find((e) => e.id === id);
   if (!esc) return;
+  // variante "original": el escaneo tal cual, sin volver a pedir el análisis.
   if (!variante) analisis.abrir(esc);
-  else esc = { ...esc, modelo: "variante.glb", url: variante };
+  else if (variante !== "original") esc = { ...esc, modelo: "variante.glb", url: variante };
   const yo = ++carga;
   liberar();
   history.replaceState(null, "", `?id=${encodeURIComponent(id)}`);
@@ -221,6 +223,18 @@ async function abrir(id, variante = null) {
   datos = analizarGeometria();
   colocarSuelo();
   encuadrar();
+  // Rueda entera: solo para verla (color real, sin ranuras ni medidas).
+  soloVista = datos.tamano > TAMANO_MAX_TROZO || analisis.soloVista();
+  document.body.classList.toggle("solo-vista", soloVista);
+  if (soloVista) {
+    modo = "real";
+    $("resumen").hidden = true;
+    aplicarModo();
+    $("leyenda").hidden = true;
+    estado("");
+    return;
+  }
+  if (modo === "real" && !variante) modo = "profundidad";
   aplicarModo();
   estado("");
   await calcularYColorear(); // el mecánico ve las ranuras y sus mm sin tocar nada
@@ -687,7 +701,7 @@ function mostrarLectura(html, color) {
 }
 
 async function medirEn(e) {
-  if (!mallas.length) return;
+  if (!mallas.length || soloVista) return;
   const r = renderer.domElement.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const [hit] = raycaster.intersectObjects(mallas.map((m) => m.mesh), false);
@@ -756,7 +770,7 @@ function marcarPuntoHerr(p) {
 analisis.iniciar({
   alCambiarModelo: (url) => {
     const id = $("lista").value;
-    abrir(id, url);
+    abrir(id, url || "original");
   },
   marcarPunto: marcarPuntoHerr,
 });

@@ -774,6 +774,138 @@ def _limites_zonas(prof: dict):
 # =============================================================================
 # Mallas de salida
 # =============================================================================
+def malla_rueda(g: Geometria, a: np.ndarray, c: np.ndarray, factor_a_original: float,
+                res: float = 2.0, n_phi: int = 360) -> Malla:
+    """Rueda entera reconstruida para VERLA: banda, hombros y flancos completos y sin huecos.
+
+    Cada punto se describe por su ángulo en la vuelta (θ) y, dentro de la sección del neumático,
+    por el ángulo φ y la distancia ρ a un punto interior de la sección (la sección es «estrellada»
+    respecto a él). Así toda la superficie exterior es un mapa ρ(θ, φ): se rellenan los huecos
+    (la zona de apoyo, lo que el escáner no vio) de forma periódica en la vuelta y se cierra el anillo.
+    No se usa para medir.
+    """
+    u, v = _base_perpendicular(a)
+    d = g.V[np.unique(g.F)] - c
+    s_all = d @ a
+    r_all = np.linalg.norm(d - s_all[:, None] * a, axis=1)
+    r_ext = float(np.percentile(r_all, 99))
+    r_int = float(np.percentile(r_all, 3))
+    s_lo, s_hi = np.percentile(s_all[r_all > (r_ext + r_int) / 2], [1, 99])
+    s_c = float((s_lo + s_hi) / 2)
+    r_c = float(r_int + 0.42 * (r_ext - r_int))  # algo por debajo del centro: la banda es ancha
+
+    N = int(round(2 * math.pi * r_ext / res))
+    rho = np.full(N * n_phi, -np.inf, np.float32)
+    col = np.zeros((N * n_phi, 3), np.uint8)
+    tex = g.textura
+    k = 3
+    bary = np.array([(i, j, k - i - j) for i in range(k + 1) for j in range(k + 1 - i)], float) / k
+    lote = max(1, 2_000_000 // len(bary))
+    for i in range(0, len(g.F), lote):
+        Fc = g.F[i : i + lote]
+        Q = np.einsum("bk,fkd->fbd", bary, g.V[Fc]).reshape(-1, 3) - c
+        s = Q @ a
+        r = np.linalg.norm(Q - s[:, None] * a, axis=1)
+        th = np.arctan2(Q @ v, Q @ u)
+        ds, dr = s - s_c, r - r_c
+        ph = np.arctan2(ds, dr)  # 0 = hacia fuera (la banda); ±π = hacia el eje (la llanta)
+        rh = np.hypot(ds, dr).astype(np.float32)
+        fi = ((th + math.pi) / (2 * math.pi) * N).astype(np.int64) % N
+        ci = ((ph + math.pi) / (2 * math.pi) * n_phi).astype(np.int64) % n_phi
+        celda = fi * n_phi + ci
+        np.maximum.at(rho, celda, rh)
+        if tex is not None and g.uv is not None:
+            UV = np.einsum("bk,fkd->fbd", bary, g.uv[Fc]).reshape(-1, 2)
+            orden = np.lexsort((rh, celda))
+            ultimo = np.r_[celda[orden][1:] != celda[orden][:-1], True]
+            sel = orden[ultimo]
+            sel = sel[rh[sel] >= rho[celda[sel]] - 1e-4]
+            th_, tw_ = tex.shape[:2]
+            x = np.clip((UV[sel, 0] % 1.0) * (tw_ - 1), 0, tw_ - 1).astype(int)
+            y = np.clip((1 - UV[sel, 1] % 1.0) * (th_ - 1), 0, th_ - 1).astype(int)
+            col[celda[sel]] = tex[y, x]
+    R = rho.reshape(N, n_phi)
+    C = col.reshape(N, n_phi, 3)
+    if tex is None:
+        C[:] = (60, 60, 64)
+    medido = np.isfinite(R)
+    # Solo la parte de la sección que se ve en buena parte de la vuelta (no la boca de la llanta).
+    columnas = medido.mean(0) >= 0.25
+    # Picos sueltos (puntos de dentro o del suelo) fuera: mediana a lo largo de la vuelta.
+    Rm = np.where(medido, R, np.nan)
+    with np.errstate(all="ignore"):
+        tipico = np.nanmedian(Rm, axis=0)
+    raro = medido & (np.abs(R - tipico[None, :]) > 15)
+    if g.suelo_y is not None:
+        # Junto al suelo hay restos del suelo y la goma aplastada: se rehace con la sección típica.
+        th_f = (np.arange(N) + 0.5) / N * 2 * math.pi - math.pi
+        y_banda = c[1] + r_ext * (np.cos(th_f) * u[1] + np.sin(th_f) * v[1])
+        raro |= (y_banda < g.suelo_y + 70)[:, None] & medido
+    R[raro] = -np.inf
+    medido &= ~raro
+    falta = (~medido & columnas[None, :]).astype(np.uint8)
+    base = np.where(medido, R, np.where(np.isfinite(tipico), tipico, 0)[None, :].repeat(N, 0)).astype(np.float32)
+    # Huecos grandes (p. ej. la zona de apoyo en el suelo): la sección típica del neumático
+    # (es de revolución) y el color típico de cada franja; los pequeños, por inpainting.
+    filas_hueco = falta.mean(1) > 0.5
+    n_l, lab = cv2.connectedComponents(np.concatenate([filas_hueco, filas_hueco]).astype(np.uint8).reshape(-1, 1))
+    lab = lab.ravel()
+    grandes = np.zeros(N, bool)
+    for k in range(1, n_l):
+        filas = np.flatnonzero(lab == k)
+        # (la lista va duplicada para que un hueco que cruza el principio de la vuelta salga entero)
+        if len(filas) * res > 30 and len(filas) < 2 * N:
+            grandes[filas % N] = True
+    if grandes.any():
+        col_tipico = np.zeros((n_phi, 3), np.uint8)
+        for j in np.flatnonzero(columnas):
+            vistos = medido[:, j]
+            if vistos.any():
+                col_tipico[j] = np.median(C[vistos, j], axis=0)
+        hueco = falta.astype(bool) & grandes[:, None]
+        base = np.where(hueco, np.where(np.isfinite(tipico), tipico, 0)[None, :], base).astype(np.float32)
+        C = np.where(hueco[..., None], col_tipico[None, :, :], C)
+        falta = (falta.astype(bool) & ~hueco).astype(np.uint8)
+        # Coser los bordes del relleno con un inpainting de una franja estrecha.
+        borde = cv2.dilate(hueco.astype(np.uint8), np.ones((9, 1), np.uint8)) & ~cv2.erode(hueco.astype(np.uint8), np.ones((9, 1), np.uint8))
+        falta |= borde.astype(np.uint8) & columnas[None, :].astype(np.uint8)
+    if falta.any():
+        t3 = lambda x: np.concatenate([x, x, x], axis=0)  # noqa: E731 (la vuelta es periódica)
+        base = np.where(falta.astype(bool), cv2.inpaint(t3(base), t3(falta), 9, cv2.INPAINT_TELEA)[N : 2 * N], base)
+        C = np.where(falta[..., None].astype(bool), cv2.inpaint(t3(C), t3(falta), 9, cv2.INPAINT_TELEA)[N : 2 * N], C)
+    # Suavizado ligero (el escaneo de lejos es ruidoso), periódico en la vuelta.
+    t3 = lambda x: np.concatenate([x, x, x], axis=0)  # noqa: E731
+    base = cv2.medianBlur(t3(base).astype(np.float32), 5)[N : 2 * N]
+    ok_col = np.flatnonzero(columnas)
+    if len(ok_col) < 4:
+        raise ValueError("No se reconoce la sección de la rueda")
+    # Columnas contiguas alrededor de φ = 0 (la banda), hasta donde deja de verse.
+    centro = n_phi // 2
+    c0 = c1 = centro
+    while c0 > 0 and columnas[c0 - 1]:
+        c0 -= 1
+    while c1 < n_phi - 1 and columnas[c1 + 1]:
+        c1 += 1
+    base, C = base[:, c0 : c1 + 1], C[:, c0 : c1 + 1]
+    # Malla con la primera fila repetida al final: el anillo queda cerrado.
+    base = np.vstack([base, base[:1]])
+    filas, cols = np.indices(base.shape)
+    th = filas / N * 2 * math.pi - math.pi + (0.5 / N) * 2 * math.pi
+    ph = (cols + c0 + 0.5) / n_phi * 2 * math.pi - math.pi
+    s = s_c + base * np.sin(ph)
+    r = r_c + base * np.cos(ph)
+    P = c + s[..., None] * a + r[..., None] * (np.cos(th)[..., None] * u + np.sin(th)[..., None] * v)
+    V = P.reshape(-1, 3) / factor_a_original
+    hh, ww = base.shape
+    idx = np.arange(hh * ww).reshape(hh, ww)
+    q00, q01, q10, q11 = idx[:-1, :-1], idx[:-1, 1:], idx[1:, :-1], idx[1:, 1:]
+    F = np.concatenate([np.stack([q00, q10, q01], -1).reshape(-1, 3), np.stack([q01, q10, q11], -1).reshape(-1, 3)])
+    uv = np.stack([(cols + 0.5) / ww, 1 - (np.minimum(filas, N - 1) + 0.5) / N], -1).reshape(-1, 2).astype(np.float32)
+    uv[(filas == N).ravel(), 1] = 0.0  # la fila repetida usa el borde de la textura
+    img = cv2.imencode(".jpg", C, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+    return Malla(V, F, uv, img)
+
+
 def malla_limpia(g: Geometria, factor_a_original: float) -> Malla:
     """El escaneo original sin fragmentos sueltos ni suelo (mismas coordenadas que el original)."""
     usados = np.unique(g.F)
@@ -949,6 +1081,12 @@ def analizar(ruta: Path, carpeta: Path, escala: float = 1.0, medida: str | None 
         modelos["limpio"] = "limpio.glb"
         escribir_glb(malla_banda(rj, factor * escala, anillo=rueda_entera), carpeta / "banda.glb")
         modelos["banda"] = "banda.glb"
+        if rueda_entera:
+            try:
+                escribir_glb(malla_rueda(g, a, c, factor * escala), carpeta / "rueda.glb")
+                modelos["rueda"] = "rueda.glb"
+            except ValueError as e:
+                avisos.append(f"No se ha podido reconstruir la rueda entera: {e}")
 
     s = prof["s"]
     paso = max(1, len(s) // 400)

@@ -20,7 +20,13 @@ PLY, STL); el análisis empieza solo y en 10-40 s aparece el panel *Análisis de
 | Calibrar | medida del neumático (comprueba la escala con el diámetro) y calibración con moneda/regla |
 | API | ejemplos con `curl.exe` |
 
-Sobre el 3D: herramientas **Medir punto**, **Distancia** (para calibrar) y **Corte**, y el selector de
+**Ruedas enteras = solo para verlas.** Si el escaneo es la rueda entera (más de 270° de vuelta), la web no
+enseña medidas, semáforo ni fiabilidad: abre directamente la **rueda reconstruida** (`rueda.glb`): toda la
+sección (banda, hombros y flancos) como mapa ρ(θ, φ) alrededor de un punto interior de la sección; los
+huecos pequeños se rellenan por *inpainting* y los grandes (zona de apoyo, lo no escaneado) con la sección
+y el color típicos del neumático, y el anillo queda cerrado. La API sigue devolviendo el análisis completo.
+
+Sobre el 3D (trozos de banda): herramientas **Medir punto**, **Distancia** (para calibrar) y **Corte**, y el selector de
 modelo: *original*, *limpio* (sin suelo ni fragmentos sueltos) o *banda reconstruida* (huecos pequeños
 rellenados; en una rueda entera, el anillo completo y cerrado).
 

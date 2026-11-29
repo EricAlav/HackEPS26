@@ -121,3 +121,12 @@ body.visor3d .marca { color: inherit; text-decoration: none; }
 @media (max-width: 560px) {
   .a3-zonas { grid-template-columns: 1fr; }
 }
+
+/* Rueda entera: solo para verla (sin medidas, semáforo ni herramientas) */
+body.solo-vista .a3-herramientas [data-herramienta],
+body.solo-vista #a3-ayuda-herr,
+body.solo-vista #modo-prof,
+body.solo-vista #suelo,
+body.solo-vista #leyenda,
+body.solo-vista #resumen { display: none !important; }
+body.solo-vista .a3-select { flex: 1 1 100%; }

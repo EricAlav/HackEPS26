@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(tags=["escaneo-3d"])
 
 _ARCHIVOS = {"color.png", "profundidad.png", "semaforo.png", "vida.png", "relieve.png", "altura.png",
-             "cobertura.png", "limpio.glb", "banda.glb", "analisis.json"}
+             "cobertura.png", "limpio.glb", "banda.glb", "rueda.glb", "analisis.json"}
 _hilos: dict[str, threading.Thread] = {}
 _candado = threading.Lock()
 
