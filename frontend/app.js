@@ -30,8 +30,10 @@ const ICONO = {
 };
 
 // Plantilla de la banda (proporciones de la foto final; r respecto al ANCHO). Acordado con VISION.
-const PLANTILLA = { x: 0.5, y: 0.5, r: 0.125 }; // = PistaMoneda del contrato (x, r: ancho; y: alto)
 const LINEA_GOMA = 0.6; // la línea "borde de la goma" va a y + 0.6·r (justo encima del borde de abajo)
+// La moneda va un poco por encima del centro para que la línea de la goma quede JUSTO en el centro de la
+// foto (eje de la cámara): así, con el nivel en verde, el rayo hacia el borde de la goma es rasante.
+const PLANTILLA = { x: 0.5, y: +(0.5 - LINEA_GOMA * 0.125 * (3 / 4)).toFixed(5), r: 0.125 }; // = PistaMoneda (x, r: ancho; y: alto)
 const R_TOQUE = 0.1; // radio aproximado cuando la moneda se marca con un toque
 const ASPECTO = 3 / 4; // visor y foto final en vertical 3:4
 
@@ -52,18 +54,15 @@ const TEXTO_FOTO = {
     ],
   },
   ...Object.fromEntries(Object.entries(RANURA).map(([tipo, ranura]) => [tipo, {
-    titulo: `Moneda en la ranura ${ranura}`,
+    titulo: `Testigo de desgaste · ranura ${ranura}`,
     corto: `dibujo ${ranura}`,
     // Texto definitivo de VISION (Geiss). Las 2 últimas líneas hablan de la plantilla:
     // sin cámara integrada no hay círculo ni línea, y se cambian por `sinPlantilla`.
     pasos: [
-      `Mete la moneda de 1 € de canto en la ranura <b>${ranura}</b>, hasta el fondo.`,
-      "Suéltala, o sujétala por un lado (nunca por arriba).",
-      "Pon el móvil a la altura de la goma y encaja la moneda en el círculo.",
-      "Que el borde de la goma quede sobre la línea.",
+      `Busca en la ranura <b>${ranura}</b> un <b>testigo de desgaste</b>: un tope de goma dentro de la ranura (en el lateral lo señala un ▲ o «TWI»).`,
+      "Foto <b>de cerca</b>, desde arriba en diagonal: que se vean la pared de la ranura y el testigo. El ángulo da igual.",
+      "Después tocarás 3 puntos en la foto.",
     ],
-    lineasPlantilla: 2,
-    sinPlantilla: "Pon el móvil a la altura de la goma, de frente a la moneda. Después, toca la moneda en la foto.",
   }])),
 };
 
@@ -74,6 +73,7 @@ function construirPasos(modo) {
   }
   return [
     { tipo: "inicio" },
+    { tipo: "coche" }, // las 4 ruedas: se elige una, se hacen sus fotos y se vuelve aquí; abajo, el panel
     ...ORDEN.flatMap((pos) => FOTOS.map((foto) => ({ tipo: "foto", pos, foto }))),
     { tipo: "video" },
     { tipo: "resumen" },
@@ -187,7 +187,13 @@ const jpegDeLienzo = (c) => new Promise((res, rej) =>
 
 function plantillaSVG(p) {
   // viewBox 300x400 = proporción 3:4 del visor; x y r respecto al ancho, y respecto al alto.
-  if (esBanda(p)) {
+  if (esBanda(p)) { // testigo de desgaste: solo un recuadro orientativo
+    return `<svg class="plantilla" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true">
+      <rect x="60" y="110" width="180" height="180" rx="14" class="aro"/>
+      <text x="150" y="100" text-anchor="middle" class="etiqueta">testigo aquí, de cerca</text>
+    </svg>`;
+  }
+  if (false) {
     const cx = PLANTILLA.x * 300, cy = PLANTILLA.y * 400, r = PLANTILLA.r * 300;
     const yl = cy + LINEA_GOMA * r;
     return `<svg class="plantilla" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true">
@@ -195,6 +201,7 @@ function plantillaSVG(p) {
       <line x1="20" x2="280" y1="${yl}" y2="${yl}" class="goma"/>
       <text x="150" y="${yl + 22}" text-anchor="middle" class="etiqueta">borde de la goma</text>
       <text x="150" y="${cy - r - 12}" text-anchor="middle" class="etiqueta">moneda aquí</text>
+      ${conNivel(p) ? `<line id="horizonte" x1="0" x2="300" y1="200" y2="200" class="horizonte"/>` : ""}
     </svg>`;
   }
   return `<svg class="plantilla" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true">
@@ -207,7 +214,12 @@ function plantillaSVG(p) {
 function subir(ruta, campos, alProgreso) {
   return new Promise((resolve, reject) => {
     const fd = new FormData();
-    for (const [k, v] of Object.entries(campos)) if (v != null) Array.isArray(v) ? fd.append(k, ...v) : fd.append(k, v);
+    for (const [k, v] of Object.entries(campos)) {
+      if (v == null) continue;
+      if (Array.isArray(v) && Array.isArray(v[0])) v.forEach((x) => fd.append(k, ...x)); // varios archivos (ráfaga)
+      else if (Array.isArray(v)) fd.append(k, ...v);
+      else fd.append(k, v);
+    }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", API + ruta);
     xhr.upload.onprogress = (e) => e.lengthComputable && alProgreso(e.loaded / e.total);
@@ -222,11 +234,11 @@ function subir(ruta, campos, alProgreso) {
   });
 }
 
-async function subirConReintentos(paso, archivoOPromesa, moneda = null) {
+async function subirConReintentos(paso, archivoOPromesa, moneda = null, extrasPromesas = null, marcas = null) {
   const k = clave(paso);
   if (capturas[k]?.url?.startsWith("blob:")) URL.revokeObjectURL(capturas[k].url);
   // Se registra YA (aunque el JPEG aún se esté codificando) para que el progreso y el resumen lo vean.
-  const c = (capturas[k] = { estado: "subiendo", progreso: 0, archivo: null, moneda, url: null });
+  const c = (capturas[k] = { estado: "subiendo", progreso: 0, archivo: null, moneda, marcas, url: null });
   informeActual = null; // cambia una foto: el informe (y sus avisos) se vuelve a pedir
   let archivo;
   try { archivo = await archivoOPromesa; } catch { if (capturas[k] === c) { c.estado = "error"; refrescar(); } return; }
@@ -236,10 +248,12 @@ async function subirConReintentos(paso, archivoOPromesa, moneda = null) {
   refrescar();
   const esVideo = paso.tipo === "video";
   const blob = esVideo ? archivo : await comprimir(archivo);
+  const extras = extrasPromesas ? (await Promise.allSettled(extrasPromesas)).filter((x) => x.status === "fulfilled").map((x) => x.value) : [];
   const ruta = esVideo ? `/inspecciones/${estado.id}/video` : `/inspecciones/${estado.id}/neumaticos/${paso.pos}/${paso.foto}`;
   const campos = esVideo
     ? { video: [blob, archivo.name || "video360.mp4"] }
-    : { foto: [blob, `${k}.jpg`], pista: moneda ? JSON.stringify(moneda) : null };
+    : { foto: [blob, `${k}.jpg`], pista: moneda ? JSON.stringify(moneda) : null, extras: extras.length ? extras.map((e, i) => [e, `${k}_r${i}.jpg`]) : null,
+        marcas: marcas ? JSON.stringify(marcas) : null };
   for (let intento = 1; intento <= 3; intento++) {
     try {
       const insp = await subir(ruta, campos, (p) => { c.progreso = p; pintarProgresoSubida(k); });
@@ -270,7 +284,32 @@ function irA(n) {
   pintar();
   window.scrollTo(0, 0);
 }
-const anterior = () => irA(estado.paso - 1);
+// Atrás con sentido según la pantalla (nunca deja atrapado): marcar → foto; foto → anterior o el coche;
+// coche → inicio; informe/vídeo → coche. Lo usan el botón de la barra, los «←» y el atrás del navegador.
+function atras() {
+  if (marcando) {
+    if (capturas.marcar?.url) URL.revokeObjectURL(capturas.marcar.url);
+    delete capturas.marcar; marcando = null;
+    const b = document.getElementById("disparar"); if (b) b.disabled = false;
+    return pintar();
+  }
+  const p = pasos[estado.paso];
+  volverA = null;
+  if (!p || p.tipo === "inicio") return;
+  if (estado.modo === "vehiculo") {
+    if (p.tipo === "coche") return irA(0);
+    if (p.tipo === "foto" && p.foto !== "flanco") return irA(estado.paso - 1);
+    return irA(idx("coche"));
+  }
+  if (p.tipo === "resultado") return irA(idx("resultado") - 1);
+  return irA(estado.paso - 1);
+}
+const anterior = atras;
+// Atrás del navegador / del móvil: siempre hay una entrada de historial "propia" que lo recoge.
+history.replaceState({ rodi: 1 }, "");
+history.pushState({ rodi: 2 }, "");
+window.addEventListener("popstate", () => { history.pushState({ rodi: 2 }, ""); atras(); });
+document.getElementById("volver-barra")?.addEventListener("click", atras);
 
 const hayProblemas = () => capturasDe().some((p) => {
   if (p.tipo === "video" && estado.sinVideo) return false; // lo han saltado a propósito
@@ -284,19 +323,21 @@ function irAlFinal() {
     estado.fin = estado.fin || Date.now();
     return irA(idx("resultado"));
   }
+  return irA(idx("coche"));
   if (hayProblemas()) return irA(idx("resumen"));
   verInforme();
 }
 
 const nombreCaptura = (p) => (p.tipo === "video" ? "Vídeo" : `${nombrePos(p.pos)} · ${TEXTO_FOTO[p.foto].corto}`);
 
-function trasCaptura(p, archivo, moneda) {
-  subirConReintentos(p, archivo, moneda);
+function trasCaptura(p, archivo, moneda, extras = null, marcas = null) {
+  subirConReintentos(p, archivo, moneda, extras, marcas);
   vibrar(30);
-  const destino = volverA ?? pasos.indexOf(p) + 1;
+  const alCoche = estado.modo === "vehiculo" && (p.foto === "banda_exterior" || p.tipo === "video");
+  const destino = volverA ?? (alCoche ? idx("coche") : pasos.indexOf(p) + 1);
   volverA = null;
   const sig = pasos[destino];
-  if (sig && !["foto", "video"].includes(sig.tipo)) { mostrarAviso(p, `${ICONO.ok} ${h(nombreCaptura(p))}`, false); return irAlFinal(); }
+  if (sig && !["foto", "video", "coche"].includes(sig.tipo)) { mostrarAviso(p, `${ICONO.ok} ${h(nombreCaptura(p))}`, false); return irAlFinal(); }
   irA(destino);
   const d = document.getElementById("destello"); // "clic" visual en el visor de la foto siguiente
   if (d) { d.classList.remove("activo"); void d.offsetWidth; d.classList.add("activo"); }
@@ -407,40 +448,52 @@ function tarjetaRueda(pos, { compacta = false } = {}) {
     return `<div class="mini-resultado"><b>${h(nombrePos(pos))}</b> ${sem}
       ${d?.minimo_mm != null ? `<span class="mm-grande">${mm(d.minimo_mm)}</span>` : ""}</div>`;
   }
-  const codigo = cod?.valido
-    ? `<p class="codigo"><b>${h(cod.texto_original)}</b>${cod.dot ? ` · fabricado en ${cod.dot.anio} (${String(cod.dot.antiguedad_anios).replace(".", ",")} años)` : ""}</p>`
-    : a.flanco?.texto_detectado ? `<p class="codigo">Leído: ${h(a.flanco.texto_detectado)}</p>`
-    : a.flanco_estado === "analizando" ? `<p class="codigo nota">Leyendo las letras…</p>` : "";
-  return `<div class="tarjeta resultado ${estado_ ? `borde-${COLOR_ESTADO[estado_]}` : ""}">
-    <h3>${h(nombrePos(pos))} ${sem}</h3>
-    ${d?.minimo_mm != null ? `<p class="mm-enorme">${mm(d.minimo_mm)}</p><p class="consejo">${CONSEJO_ESTADO[estado_] || ""}</p>` : ""}
-    ${[d?.interior_mm, d?.centro_mm, d?.exterior_mm].some((v) => v != null) ? `<table class="zonas"><tr><th>Interior</th><th>Centro</th><th>Exterior</th></tr>
-      <tr><td>${mm(d?.interior_mm)}</td><td>${mm(d?.centro_mm)}</td><td>${mm(d?.exterior_mm)}</td></tr></table>` : ""}
-    ${codigo}
+  const num = (v) => String(v.toFixed(1)).replace(".", ",");
+  const colorMm = (v) => (v < 3 ? "error" : v <= 4 ? "ambar" : "ok"); // mismo semáforo que el servidor
+  const dato = (etq, val) => `<div class="rc-dato"><span>${etq}</span><b>${val}</b></div>`;
+  const ficha = cod?.valido
+    ? `<div class="rc-ficha"><div class="rc-ficha-tit">${h(cod.texto_original)}</div><div class="rc-datos">
+        ${dato("Anchura", `${cod.anchura_mm} mm`)}${dato("Perfil", `${cod.perfil_pct} %`)}${dato("Llanta", `${String(cod.llanta_pulgadas).replace(".", ",")}"`)}
+        ${cod.carga_max_kg ? dato("Carga", `${String(cod.carga_max_kg).replace(".", ",")} kg`) : ""}
+        ${cod.velocidad_max_kmh ? dato("Velocidad", `${cod.velocidad_max_kmh} km/h`) : ""}
+        ${dato("Fabricación", cod.dot ? `${cod.dot.semana}/${cod.dot.anio} · ${String(cod.dot.antiguedad_anios).replace(".", ",")} años` : "No visible")}
+      </div></div>`
+    : a.flanco?.texto_detectado ? `<div class="rc-ficha"><div class="rc-ficha-tit tenue">Lectura dudosa: ${h(a.flanco.texto_detectado)}</div></div>`
+    : a.flanco_estado === "analizando" ? `<div class="rc-ficha"><div class="rc-ficha-tit tenue">Leyendo el flanco…</div></div>` : "";
+  const zonas = [["Interior", d?.interior_mm], ["Centro", d?.centro_mm], ["Exterior", d?.exterior_mm]];
+  const barras = zonas.some(([, v]) => v != null) ? `<div class="rc-zonas">${zonas.map(([n, v]) => `
+      <div class="rc-zona"><div class="rc-col"><div class="rc-barra ${v != null ? colorMm(v) : ""}" style="height:${v != null ? Math.max(6, Math.min(100, (v / 8) * 100)) : 0}%"></div></div>
+      <b>${v != null ? num(v) : "—"}</b><span>${n}</span></div>`).join("")}</div>` : "";
+  const marcador = d?.minimo_mm != null ? Math.max(0, Math.min(100, (d.minimo_mm / 8) * 100)) : null;
+  return `<div class="rc ${estado_ ? `rc-${COLOR_ESTADO[estado_]}` : ""}">
+    <div class="rc-cab"><span class="rc-pos">${h(nombrePos(pos))}</span>${sem}</div>
+    ${d?.minimo_mm != null ? `<div class="rc-cuerpo">
+      <div class="rc-mm"><span class="rc-num">${num(d.minimo_mm)}</span><span class="rc-ud">mm</span><small>profundidad mínima</small></div>
+      ${barras}</div>
+      <div class="rc-escala"><i class="e-il"></i><i class="e-ca"></i><i class="e-pl"></i><i class="e-ok"></i><em style="left:${marcador}%"></em></div>
+      <div class="rc-escala-txt"><span>0</span><span>1,6</span><span>3</span><span>4</span><span>8 mm</span></div>
+      <p class="rc-consejo">${CONSEJO_ESTADO[estado_] || ""}</p>` : analizando ? `<div class="rc-cargando"><div class="spinner"></div>Midiendo el dibujo…</div>` : ""}
+    ${ficha}
   </div>`;
 }
 
 // ---------------------------------------------------------------- vistas
 function vistaInicio() {
-  const hayPrevia = estado.id && pasoPendiente > 0;
   return `
-    <p class="paso">Revisión de entrada</p>
-    <h1>¿Qué vas a revisar?</h1>
-    <button class="opcion" id="modo-neumatico">
-      <span class="icono">${ICONO.neumatico}</span><span><b>Un neumático</b><br><small>1 foto de las letras (sin moneda) + 3 de la banda con la moneda · menos de 1 minuto</small></span>
+    <div class="hero"><p class="paso">Revisión de entrada</p>
+      <h1 class="titular">Rodi Vision</h1>
+      <p>Neumáticos analizados con la cámara del móvil: profundidad, ficha del neumático e informe para el cliente.</p></div>
+    <h2>¿Qué vas a revisar?</h2>
+    <button class="opcion" id="modo-vehiculo"><span><b>El vehículo completo</b><br><small>Coche con las 4 ruedas: 4 fotos por rueda + vídeo opcional · unos 2-3 minutos</small></span>
     </button>
-    <button class="opcion" id="modo-vehiculo">
-      <span class="icono">${ICONO.coche}</span><span><b>El vehículo completo</b><br><small>Lo mismo en las 4 ruedas + un vídeo dando la vuelta · unos 2-3 minutos</small></span>
+    <button class="opcion" id="modo-neumatico"><span><b>Un neumático</b><br><small>1 foto de las letras + 3 de la banda (testigo de desgaste) · menos de 1 minuto</small></span>
     </button>
-    <a class="opcion" id="ver-3d" href="visor3d.html">
-      <span class="icono">${ICONO.cubo}</span><span><b>Extra: la rueda en 3D</b><br><small>Además de la revisión: escaneo con Scaniverse para girar la rueda y ver las ranuras</small></span>
+    <a class="opcion" id="ver-3d" href="visor3d.html"><span><b>Extra: la rueda en 3D</b><br><small>Además de la revisión: escaneo con Scaniverse para girar la rueda y ver las ranuras</small></span>
     </a>
     <label class="campo">Matrícula <small>(opcional)</small>
-      <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="${h(estado.matricula)}">
+      <input id="matricula" autocomplete="off" maxlength="12" placeholder="1234 ABC" value="">
     </label>
-    <p class="nota">Ten a mano una moneda de 1 € (solo para las fotos de la banda).</p>
-    ${hayPrevia ? `<div class="aviso">Hay una revisión a medias${estado.matricula ? ` de <b>${h(estado.matricula)}</b>` : ""}.
-      <button class="boton secundario" id="continuar" style="margin-top:8px;width:100%">Continuarla</button></div>` : ""}`;
+`;
 }
 
 function cabeceraFoto(p) {
@@ -453,8 +506,210 @@ function cabeceraFoto(p) {
     <h1>${TEXTO_FOTO[p.foto].titulo}</h1>`;
 }
 
+// ---------------------------------------------------------------- nivel de ángulo (frontend/nivel.js)
+// Solo en las fotos de banda con la cámara integrada y si el móvil da la inclinación.
+const USAR_NIVEL = false; // método de la moneda + nivel: desactivado (ahora se mide con el testigo de desgaste)
+const usaNivel = (p) => USAR_NIVEL && esBanda(p) && !!camara.stream && Nivel.hay() && !Nivel.saltado(clave(p));
+const conNivel = (p) => usaNivel(p) && Nivel.calibrado(clave(p));
+// La foto la decide SIEMPRE el usuario (el disparador solo funciona con el ángulo en verde). Al tocarlo se
+// guardan unos fotogramas durante RAFAGA_MS, solo los que siguen con el ángulo bueno: el servidor mide
+// cada uno y se queda con la mediana (un fotograma movido no estropea la medida).
+const RAFAGA_N = 5, RAFAGA_MS = 900;
+let rafaga = null; // { paso, fin, fotos: [{ lienzo, eps }], ultimo } mientras dura la ráfaga
+
+function vistaCalibrar(p) {
+  const ranura = RANURA[p.foto];
+  return `${cabeceraFoto(p)}
+    <div class="calibrar">
+      <svg viewBox="0 0 200 90" aria-hidden="true"><rect x="10" y="52" width="180" height="30" rx="6" fill="#3a3a3e"/>
+        <rect x="96" y="52" width="8" height="14" fill="#1f1f22"/><rect x="40" y="38" width="120" height="12" rx="4" fill="#F6D000"/>
+        <text x="100" y="30" text-anchor="middle" font-size="12" fill="currentColor">móvil plano sobre la banda</text></svg>
+    </div>
+    <ol class="instrucciones">
+      <li>Neumático <b>de pie</b> (como en el coche, no tumbado). La moneda va en la <b>parte de arriba</b>.</li>
+      <li>Apoya el móvil <b>plano encima</b> de la banda (pantalla hacia arriba), a lo largo de la ranura <b>${ranura}</b>, justo donde va la moneda (sácala si ya está).</li>
+      <li>Sin moverlo, toca <b>Listo</b>. Así la app sabe cómo está la banda y luego te dirá el ángulo exacto para la foto.</li>
+    </ol>
+    <p id="calibrar-error" class="aviso" hidden></p>
+    <div class="acciones">
+      <button class="boton secundario" id="atras" aria-label="Paso anterior">←</button>
+      <button class="boton secundario" id="sin-nivel">Sin nivel</button>
+      <button class="boton" id="calibrar">Listo, está apoyado</button>
+    </div>`;
+}
+
+function pintarNivel(p) {
+  const badge = document.getElementById("nivel-estado");
+  if (!badge || pasos[estado.paso] !== p) return false;
+  const l = Nivel.lectura(clave(p));
+  const linea = document.getElementById("horizonte");
+  const boton = document.getElementById("disparar");
+  if (!l) { badge.textContent = "Esperando el sensor…"; badge.className = "nivel-estado"; return true; }
+  if (linea) { linea.setAttribute("y1", l.yHorizonte); linea.setAttribute("y2", l.yHorizonte); linea.classList.toggle("ok", l.ok); }
+  const grados = `${Math.abs(l.eps).toFixed(1).replace(".", ",")}°`;
+  badge.className = `nivel-estado ${l.ok ? "ok" : "mal"}`;
+  badge.textContent = Math.abs(l.eps) > 25 ? "Mira la moneda de frente, con el móvil a la altura de la goma (o vuelve a calibrar ⟲)"
+    : l.girado ? "Gira el móvil: la goma tiene que verse horizontal"
+    : l.ok ? `✓ Ángulo correcto (${grados})`
+    : l.yHorizonte < 200 ? `↑ Apunta un poco más arriba (${grados})` : `↓ Apunta un poco más abajo (${grados})`;
+  if (boton) boton.classList.toggle("listo", l.ok);
+  if (rafaga?.paso === p) { // ráfaga en marcha (el usuario ha tocado el disparador)
+    const ahora = performance.now();
+    badge.textContent = `¡Quieto! ${rafaga.fotos.length}/${RAFAGA_N}`;
+    badge.className = "nivel-estado ok";
+    if (l.ok && ahora - rafaga.ultimo > RAFAGA_MS / RAFAGA_N) {
+      const lienzo = congelarVisor();
+      if (lienzo) { rafaga.fotos.push({ lienzo, eps: l.eps }); rafaga.ultimo = ahora; }
+    }
+    if (rafaga.fotos.length >= RAFAGA_N || ahora > rafaga.fin) { enviarRafaga(p); return false; }
+  }
+  return true;
+}
+
+function enviarRafaga(p) {
+  const r = rafaga;
+  rafaga = null;
+  if (!r || !r.fotos.length) { // se ha movido durante toda la ráfaga
+    const b = document.getElementById("disparar");
+    if (b) b.disabled = false;
+    vibrar([30, 40, 30]);
+    return;
+  }
+  const b = document.getElementById("disparar");
+  if (b) b.disabled = true;
+  // La principal = la de ángulo más cercano a 0; el resto van como extras.
+  const orden = [...r.fotos].sort((a, c) => Math.abs(a.eps) - Math.abs(c.eps));
+  const pista = { ...PLANTILLA, angulo: +orden[0].eps.toFixed(1) };
+  vibrar([60, 40, 60]);
+  trasCaptura(p, jpegDeLienzo(orden[0].lienzo), pista, orden.slice(1).map((f) => jpegDeLienzo(f.lienzo)));
+}
+
+function bucleNivel(p) {
+  if (pintarNivel(p)) requestAnimationFrame(() => bucleNivel(p));
+}
+
+function disparar(p, angulo = null) {
+  const b = document.getElementById("disparar");
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  const lienzo = congelarVisor();
+  if (!lienzo) { b.disabled = false; return; }
+  if (esBanda(p)) { // testigo: primero se marcan los 3 puntos
+    return jpegDeLienzo(lienzo).then((f) => irAMarcar(p, f)).catch(() => { b.disabled = false; });
+  }
+  trasCaptura(p, jpegDeLienzo(lienzo), null);
+}
+
+// ---------------------------------------------------------------- testigo de desgaste: 3 toques
+// Mismo cálculo que backend/nivel3_dibujo/testigo.py (aquí solo para enseñar la medida al momento).
+const ALTURA_TESTIGO = 1.6;
+const MARCAS = [
+  { id: "goma", texto: "el borde de <b>ARRIBA de la goma</b>", color: "#F6D000" },
+  { id: "testigo", texto: "la parte de arriba del <b>TESTIGO</b>", color: "#ff9f1a" },
+  { id: "fondo", texto: "el <b>FONDO</b> de la ranura, al pie del testigo", color: "#ff4d4d" },
+];
+
+function irAMarcar(p, archivo) {
+  capturas.marcar = { url: URL.createObjectURL(archivo), archivo, puntos: [], ia: "no", iaMensaje: "" };
+  marcando = p;
+  sugerirIA(p); // la IA (con los ejemplos del taller) propone los puntos en 1-2 s; el mecánico revisa
+}
+
+// Gemini propone los 3 puntos (con ejemplos marcados por el taller: ver backend/nivel3_dibujo/testigo_ia.py).
+// Error medio ~0,85 mm en las pruebas: es una PROPUESTA; el recepcionista revisa y arrastra.
+function sugerirIA(p) {
+  const m = capturas.marcar;
+  if (!m || m.ia === "buscando") return;
+  m.ia = "buscando"; m.iaMensaje = ""; m.inicio = Date.now();
+  pintar();
+  const reloj = setInterval(() => { // segundos buscando, para que se vea que la IA trabaja
+    if (capturas.marcar !== m || m.ia !== "buscando") return clearInterval(reloj);
+    const el = document.getElementById("ia-segundos");
+    if (el) el.textContent = `${Math.round((Date.now() - m.inicio) / 1000)} s`;
+  }, 1000);
+  const fd = new FormData();
+  fd.append("foto", m.archivo, "banda.jpg");
+  fetch(`${API}/testigo/puntos`, { method: "POST", body: fd })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Error ${r.status}`))))
+    .then((r) => {
+      if (capturas.marcar !== m) return;
+      m.iaMensaje = r.mensaje || "";
+      if (r.marcas && !m.puntos.length) {
+        m.puntos = MARCAS.map((x) => r.marcas[x.id].map((v) => +(+v).toFixed(4)));
+        m.ia = "ok";
+        vibrar(20);
+      } else m.ia = "no";
+    })
+    .catch(() => { if (capturas.marcar === m) { m.ia = "no"; m.iaMensaje = "La IA no responde: marca los 3 puntos a mano."; } })
+    .finally(() => { if (capturas.marcar === m && marcando === p) pintar(); });
+}
+
+function calcularTestigo(puntos, ancho, alto) {
+  if (puntos.length < 3) return null;
+  const [g, t, f] = puntos.map(([x, y]) => [x * ancho, y * alto]);
+  const vx = t[0] - f[0], vy = t[1] - f[1], largo = Math.hypot(vx, vy);
+  if (largo < 12) return { error: "El testigo sale muy pequeño: haz la foto más de cerca." };
+  const prop = ((g[0] - f[0]) * vx + (g[1] - f[1]) * vy) / (largo * largo);
+  if (prop < 0.9) return { error: "La goma tiene que quedar por ENCIMA del testigo. Deshaz y marca otra vez." };
+  const mm = ALTURA_TESTIGO * prop;
+  if (mm > 9.5) return { error: "Sale más de 9,5 mm: revisa los puntos." };
+  return { mm };
+}
+
+// Dibujo de ejemplo: corte de la ranura con el testigo y los 3 puntos.
+const EJEMPLO_TESTIGO = `<svg class="ejemplo-testigo" viewBox="0 0 260 100" aria-hidden="true">
+  <path d="M6 14 H56 V86 H106 V14 H136 V94 H6 Z" fill="#3a3a3e"/>
+  <rect x="68" y="64" width="26" height="22" fill="#6b6b73"/>
+  <line x1="56" y1="14" x2="150" y2="14" stroke="#F6D000" stroke-dasharray="3 3"/>
+  <line x1="81" y1="64" x2="150" y2="50" stroke="#ff9f1a" stroke-dasharray="3 3"/>
+  <line x1="81" y1="86" x2="150" y2="86" stroke="#ff4d4d" stroke-dasharray="3 3"/>
+  <circle cx="56" cy="14" r="5" fill="#F6D000"/><circle cx="81" cy="64" r="5" fill="#ff9f1a"/><circle cx="81" cy="86" r="5" fill="#ff4d4d"/>
+  <text x="154" y="18" font-size="12" font-weight="700" fill="currentColor">1 · borde de la goma</text>
+  <text x="154" y="54" font-size="12" font-weight="700" fill="currentColor">2 · arriba del testigo</text>
+  <text x="154" y="90" font-size="12" font-weight="700" fill="currentColor">3 · fondo</text>
+</svg>`;
+
+function vistaMarcarTestigo(p) {
+  const m = capturas.marcar;
+  const n = m.puntos.length;
+  const siguiente = MARCAS[n];
+  const puntos = m.puntos.map(([x, y], i) =>
+    `<div class="punto-testigo" style="left:${x * 100}%;top:${y * 100}%;border-color:${MARCAS[i].color}"><span>${i + 1}</span></div>`).join("");
+  const titulo = m.ia === "buscando" && !n ? "Buscando el testigo…"
+    : siguiente ? `Toca ${n + 1} de 3: ${siguiente.texto}`
+    : m.ia === "ok" ? "¿Están bien los 3 puntos?" : "Medida";
+  return `<p class="paso">${h(nombrePos(p.pos))} · ${h(TEXTO_FOTO[p.foto].corto)}</p>
+    <h1>${titulo}</h1>
+    ${m.ia === "buscando" && !n ? `<p class="nota">La IA está colocando los puntos… <b id="ia-segundos">${Math.round((Date.now() - m.inicio) / 1000)} s</b> (1-5 s). Si quieres, márcalos tú directamente.</p>` : ""}
+    ${m.iaMensaje && m.ia !== "buscando" ? `<p class="nota ${m.ia === "ok" ? "" : "aviso-suave"}">${h(m.iaMensaje)}</p>` : ""}
+    ${n === 0 && m.ia !== "buscando" ? EJEMPLO_TESTIGO + `<p class="nota">Mantén el dedo y muévelo: la lupa enseña dónde cae el punto. Los 3 puntos, uno encima de otro.</p>` : ""}
+    ${n === 3 ? `<p class="nota">Para corregir un punto, arrástralo (la lupa te ayuda).</p>` : ""}
+    ${n === 0 && m.ia !== "buscando" ? `<button class="boton secundario boton-ia" id="probar-ia">Sugerir puntos con IA (orientativo)</button>` : ""}
+    <div class="marcar" id="marcar-zona"><img id="img-testigo" src="${m.url}" alt="Foto de la ranura" draggable="false">${puntos}
+      <div id="lupa" class="lupa" hidden></div></div>
+    <div id="resultado-testigo"></div>
+    <div class="acciones">
+      <button class="boton secundario" id="otra-foto">Otra foto</button>
+      <button class="boton secundario" id="deshacer" ${n ? "" : "disabled"}>Deshacer</button>
+      <button class="boton" id="usar-medida" ${n === 3 ? "" : "disabled"}>Usar</button>
+    </div>`;
+}
+
+function pintarResultadoTestigo() {
+  const img = document.getElementById("img-testigo");
+  const zona = document.getElementById("resultado-testigo");
+  const m = capturas.marcar;
+  if (!img || !zona || !m || m.puntos.length < 3) return;
+  const r = calcularTestigo(m.puntos, img.naturalWidth || 1000, img.naturalHeight || 1000);
+  zona.innerHTML = r?.error ? `<div class="aviso">${h(r.error)}</div>`
+    : `<div class="mini-resultado"><b>Profundidad</b><span class="mm-grande">${mm(r.mm)}</span></div>`;
+  document.getElementById("usar-medida").disabled = !!r?.error;
+}
+
 function vistaFoto(p) {
+  if (marcando === p && esBanda(p)) return vistaMarcarTestigo(p);
   if (marcando === p) return vistaMarcarMoneda(p);
+  if (usaNivel(p) && !Nivel.calibrado(clave(p))) return vistaCalibrar(p);
   const motivo = motivoRepetir(p.pos, p.foto);
   const t = TEXTO_FOTO[p.foto];
   const aviso = motivo ? `<div class="aviso">Repite esta foto: ${h(motivo)}</div>` : "";
@@ -463,25 +718,31 @@ function vistaFoto(p) {
   const instrucciones = `<ol class="instrucciones">${lineas.map((s) => `<li>${s}</li>`).join("")}</ol>`;
   if (camara.stream) {
     return `${cabeceraFoto(p)}${aviso}
-      <ol class="instrucciones compactas">${t.pasos.map((s) => `<li>${s}</li>`).join("")}</ol>
+      <ol class="instrucciones compactas">${t.pasos.map((s) => `<li>${s}</li>`).join("")}${conNivel(p) ? `<li>Inclina el móvil hasta que la línea se ponga <b>verde</b> y la moneda llene el círculo. Entonces toca el botón y <b>no te muevas</b> un segundo.</li>` : ""}</ol>
       <div class="visor">
         <video id="visor-video" autoplay playsinline muted></video>
         ${plantillaSVG(p)}
+        ${conNivel(p) ? `<div id="nivel-estado" class="nivel-estado">Esperando el sensor…</div><button type="button" id="recalibrar" class="recalibrar">⟲ nivel</button>` : ""}
         <div class="destello" id="destello"></div>
       </div>
       <div class="acciones camara">
         <button class="boton secundario" id="atras" aria-label="Paso anterior">←</button>
         <button class="disparador" id="disparar" aria-label="Hacer foto"></button>
         ${tieneLinterna() ? `<button class="boton secundario ${camara.linterna ? "encendida" : ""}" id="linterna" aria-label="Linterna">${ICONO.linterna}</button>` : `<span class="hueco"></span>`}
-      </div>`;
+      </div>
+      ${botonSubirArchivo()}`;
   }
   const esquema = estado.modo === "vehiculo" && p.foto === "flanco" ? esquemaCoche(p.pos) : esBanda(p) ? esquemaBanda(p.foto) : "";
   return `${cabeceraFoto(p)}${aviso}${esquema}${instrucciones}
     <div class="acciones">
       <button class="boton secundario" id="atras" aria-label="Paso anterior">←</button>
-      <label class="boton">${ICONO.camara} Hacer foto<input type="file" id="captura" accept="image/*" capture="environment"></label>
-    </div>`;
+      <label class="boton">Hacer foto<input type="file" id="captura" accept="image/*" capture="environment"></label>
+    </div>
+    ${botonSubirArchivo()}`;
 }
+
+// Subir una foto ya hecha (desde el ordenador o la galería): mismo camino que la cámara.
+const botonSubirArchivo = () => `<label class="subir-archivo">Subir foto desde archivo<input type="file" id="subir-archivo" accept="image/*"></label>`;
 
 // Sin cámara integrada: tras la foto de banda, el usuario toca la moneda (el nivel 3 ya sabe dónde está).
 function vistaMarcarMoneda(p) {
@@ -495,6 +756,85 @@ function vistaMarcarMoneda(p) {
     </div>`;
 }
 
+// ---------------------------------------------------------------- coche: 4 ruedas + panel + semáforo
+const fotosHechas = (pos) => FOTOS.filter((f) => capturas[`${pos}-${f}`]?.estado === "ok").length;
+const semaforoEstado = { firma: null, enviando: false, mensaje: "", ok: null };
+
+function cocheGrande() {
+  // Vista cenital, morro arriba. Cada rueda: color del semáforo si ya está medida; si no, cuántas fotos lleva.
+  const sitio = { DI: [18, 52], DD: [212, 52], TI: [18, 232], TD: [212, 232] };
+  const ruedas = ORDEN.map((pos) => {
+    const a = analisisDe(pos);
+    const d = a?.dibujo_fiable === false ? null : a?.dibujo;
+    const n = fotosHechas(pos);
+    const cls = d?.estado ? `sem-${COLOR_ESTADO[d.estado]}` : n === FOTOS.length ? "hecha" : n ? "a-medias" : "";
+    const [x, y] = sitio[pos];
+    const tx = pos.endsWith("I") ? x - 6 : x + 56;
+    const anclaje = pos.endsWith("I") ? "end" : "start";
+    const linea1 = d?.minimo_mm != null ? mm(d.minimo_mm) : a?.dibujo_estado === "analizando" ? "analizando…" : `${n}/${FOTOS.length} fotos`;
+    return `<g class="rueda-boton" data-rueda="${pos}" role="button" tabindex="0" aria-label="${NOMBRE_POS[pos]}">
+      <rect class="rueda ${cls}" x="${x}" y="${y}" width="50" height="86" rx="12"/>
+      ${n === FOTOS.length ? `<text x="${x + 25}" y="${y + 52}" text-anchor="middle" class="marca-ok">✓</text>` : ""}
+      <text x="${tx}" y="${y + 38}" text-anchor="${anclaje}" class="rueda-nombre">${pos}</text>
+      <text x="${tx}" y="${y + 58}" text-anchor="${anclaje}" class="rueda-dato">${linea1}</text>
+    </g>`;
+  }).join("");
+  return `<svg class="coche-grande" viewBox="-70 0 420 360" role="img" aria-label="Coche visto desde arriba: toca una rueda">
+    <text x="140" y="20" text-anchor="middle" class="rueda-dato">DELANTE</text>
+    <rect x="58" y="30" width="164" height="310" rx="50" class="carroceria"/>
+    <rect x="78" y="100" width="124" height="70" rx="14" class="cristal"/>
+    <rect x="78" y="250" width="124" height="44" rx="12" class="cristal"/>
+    ${ruedas}
+  </svg>`;
+}
+
+// Descarga directa del informe PDF (Content-Disposition: attachment). Deshabilitado sin medidas.
+const botonPdf = (deshabilitado) => deshabilitado
+  ? `<button class="boton" disabled>Informe PDF</button>`
+  : `<a class="boton" href="${API}/inspecciones/${estado.id}/informe.pdf?descargar=1" download="informe-rodi.pdf">Descargar PDF</a>`;
+
+function vistaCoche() {
+  const medidas = ORDEN.filter((pos) => analisisDe(pos)?.dibujo);
+  const todas = ORDEN.every((pos) => fotosHechas(pos) === FOTOS.length);
+  const s = semaforoEstado;
+  return `<p class="paso">Revisión${estado.matricula ? ` · ${h(estado.matricula)}` : ""}</p>
+    <h1>${todas ? "Ruedas revisadas" : "Toca una rueda para hacer sus fotos"}</h1>
+    ${cocheGrande()}
+    <p class="nota centro">Por rueda: 1 foto de las letras + 3 de la banda. Se pueden hacer en cualquier orden.</p>
+    <h2>Panel</h2>
+    ${medidas.length ? ORDEN.map((pos) => tarjetaRueda(pos)).join("") : `<div class="tarjeta"><p class="nota">Aquí saldrá el estado de cada rueda en cuanto tenga sus fotos.</p></div>`}
+    <div class="tarjeta semaforo-tarjeta">
+      <h3>Semáforo del mostrador</h3>
+      <p class="nota" id="semaforo-msg">${s.enviando ? "Enviando…" : s.mensaje ? `${s.ok ? ICONO.ok : ICONO.aviso} ${h(s.mensaje)}` : "Se envía solo cuando hay medidas nuevas."}</p>
+      <button class="boton secundario" id="enviar-semaforo" ${medidas.length && !s.enviando ? "" : "disabled"}>Enviar al semáforo</button>
+    </div>
+    <div class="acciones">
+      <button class="boton secundario" id="ir-video">Vídeo 360°${capturas.video?.estado === "ok" ? " ✓" : ""}</button>
+      ${botonPdf(!medidas.length)}
+    </div>`;
+}
+
+// Firma de lo medido: si cambia (y no queda nada analizándose), se manda al semáforo.
+const firmaMedidas = () => JSON.stringify(ORDEN.map((pos) => {
+  const d = analisisDe(pos)?.dibujo;
+  return d ? [d.interior_mm, d.centro_mm, d.exterior_mm] : null;
+}));
+
+async function enviarSemaforo(manual = false) {
+  const s = semaforoEstado;
+  if (s.enviando || !estado.id) return;
+  const firma = firmaMedidas();
+  if (!manual && (firma === s.firma || analizandoAlgo() || !ORDEN.some((pos) => analisisDe(pos)?.dibujo))) return;
+  s.enviando = true; s.firma = firma;
+  if (pasos[estado.paso]?.tipo === "coche") pintar();
+  try {
+    const r = await api(`/inspecciones/${estado.id}/semaforo`, { method: "POST" });
+    s.ok = r.ok; s.mensaje = r.mensaje;
+  } catch (e) { s.ok = false; s.mensaje = e.message; }
+  s.enviando = false;
+  if (pasos[estado.paso]?.tipo === "coche") pintar();
+}
+
 function vistaVideo() {
   return `
     <p class="paso">Último paso · Carrocería</p>
@@ -506,7 +846,7 @@ function vistaVideo() {
     </ol>
     <div class="acciones">
       <button class="boton secundario" id="saltar-video">Saltar</button>
-      <label class="boton">${ICONO.video} Grabar<input type="file" id="captura" accept="video/*" capture="environment"></label>
+      <label class="boton">Grabar vídeo<input type="file" id="captura" accept="video/*" capture="environment"></label>
     </div>`;
 }
 
@@ -558,7 +898,8 @@ function vistaResultado() {
         <b>${TEXTO_FOTO[f].titulo}</b><span>${h(motivoRepetir("DI", f))}</span></button></li>`).join("")}</ul>` : ""}
     ${pendientes.some((f) => capturas[`DI-${f}`]?.estado === "error") ? `<div class="aviso">Alguna foto no se ha podido subir. <button class="enlace" data-clave="DI-${pendientes[0]}">Reintentar</button></div>` : ""}
     <div class="acciones">
-      <button class="boton" id="nueva">Revisar otro</button>
+      <button class="boton secundario" id="nueva">Revisar otro</button>
+      ${botonPdf(!tarjeta)}
     </div>`;
 }
 
@@ -582,11 +923,14 @@ function vistaInforme() {
     <h2>Carrocería (vídeo 360°)</h2>
     <div class="tarjeta">${inf.video ? `<video src="${inf.video}" controls playsinline preload="metadata" style="width:100%;border-radius:10px"></video>` : "Sin vídeo"}
       <p class="nota">Detección de daños: próximamente (nivel 5).</p></div>
-    <div class="acciones"><button class="boton" id="nueva">Nuevo vehículo</button></div>`;
+    <div class="acciones"><button class="boton secundario" id="nueva">Nuevo vehículo</button>${botonPdf(false)}</div>`;
 }
 
 // ---------------------------------------------------------------- pintar + eventos
-const VISTAS = { inicio: vistaInicio, foto: vistaFoto, video: vistaVideo, resumen: vistaResumen, resultado: vistaResultado, informe: vistaInforme };
+// El sensor de inclinación tarda un momento en dar la primera lectura: si estamos en una foto de banda, repintar.
+Nivel.est.alAparecer = () => { const p = pasos[estado.paso]; if (esBanda(p) && camara.stream && !marcando) pintar(); };
+
+const VISTAS = { coche: vistaCoche, inicio: vistaInicio, foto: vistaFoto, video: vistaVideo, resumen: vistaResumen, resultado: vistaResultado, informe: vistaInforme };
 
 function pintar() {
   const p = pasos[estado.paso];
@@ -594,6 +938,8 @@ function pintar() {
   // En las pantallas finales los problemas ya salen en la lista: fuera el aviso flotante.
   if (["resumen", "resultado", "informe"].includes(p.tipo)) document.getElementById("aviso-flotante").hidden = true;
   $app.innerHTML = VISTAS[p.tipo](p);
+  const vb = document.getElementById("volver-barra");
+  if (vb) vb.hidden = p.tipo === "inicio" && !marcando;
   const total = capturasDe().length;
   const hechas = capturasDe().filter((c) => capturas[clave(c)]).length;
   document.getElementById("progreso").hidden = p.tipo === "inicio";
@@ -643,6 +989,14 @@ function conectar(p) {
   on("nueva", nuevaRevision);
   on("ver-informe", verInforme);
   on("saltar-video", () => { estado.sinVideo = true; irAlFinal(); });
+  on("ir-video", () => irA(idx("video")));
+  on("enviar-semaforo", () => enviarSemaforo(true));
+  document.querySelectorAll("[data-rueda]").forEach((g) => (g.onclick = () => {
+    const pos = g.dataset.rueda;
+    const pendiente = FOTOS.find((f) => capturas[`${pos}-${f}`]?.estado !== "ok") || "flanco";
+    irA(pasos.findIndex((x) => x.tipo === "foto" && x.pos === pos && x.foto === pendiente));
+  }));
+  if (p.tipo === "coche") enviarSemaforo();
   on("linterna", alternarLinterna);
 
   // Cámara integrada: enganchar el vídeo y el disparador.
@@ -651,29 +1005,122 @@ function conectar(p) {
   if (v && camara.stream) {
     v.srcObject = camara.stream;
     v.play().catch(() => {});
-    on("disparar", async () => {
-      const b = document.getElementById("disparar");
-      if (b.disabled) return;
-      b.disabled = true;
-      const lienzo = congelarVisor();
-      if (!lienzo) { b.disabled = false; return; }
-      trasCaptura(p, jpegDeLienzo(lienzo), esBanda(p) ? { ...PLANTILLA } : null);
+    on("disparar", () => {
+      if (!conNivel(p)) return disparar(p);
+      if (rafaga?.paso === p) return; // ya está haciendo la ráfaga
+      const l = Nivel.lectura(clave(p));
+      if (!l?.ok) { // nunca se hace la foto con el ángulo mal
+        vibrar([30, 40, 30]);
+        const badge = document.getElementById("nivel-estado");
+        badge?.classList.add("parpadeo");
+        setTimeout(() => badge?.classList.remove("parpadeo"), 600);
+        return;
+      }
+      document.getElementById("disparar").disabled = true;
+      vibrar(20);
+      rafaga = { paso: p, fin: performance.now() + RAFAGA_MS, fotos: [], ultimo: 0 };
     });
+    if (conNivel(p)) { rafaga = null; bucleNivel(p); }
   }
+  on("recalibrar", () => { Nivel.olvidar(clave(p)); pintar(); });
+  on("sin-nivel", () => { Nivel.saltar(clave(p)); pintar(); });
+  on("calibrar", () => {
+    const b = document.getElementById("calibrar");
+    const err = document.getElementById("calibrar-error");
+    b.disabled = true; b.textContent = "Midiendo…"; err.hidden = true;
+    Nivel.calibrar(clave(p)).then(() => { vibrar([40, 60, 40]); pintar(); }).catch((e) => {
+      b.disabled = false; b.textContent = "Listo, está apoyado"; err.textContent = e.message; err.hidden = false;
+    });
+  });
 
-  // Cámara del sistema (sin HTTPS o sin permiso).
+  // Cámara del sistema (sin HTTPS o sin permiso) o archivo subido.
+  const archivoSubido = document.getElementById("subir-archivo");
   const input = document.getElementById("captura");
+  if (archivoSubido) archivoSubido.onchange = () => {
+    const f = archivoSubido.files && archivoSubido.files[0];
+    if (!f) return;
+    if (esBanda(p)) return irAMarcar(p, f);
+    trasCaptura(p, f, null);
+  };
   if (input) input.onchange = () => {
     const f = input.files && input.files[0];
     if (!f) return;
     if (p.tipo === "video") return trasCaptura(p, f, null);
-    if (esBanda(p)) {
-      capturas.marcar = { url: URL.createObjectURL(f), archivo: f };
-      marcando = p;
-      return pintar();
-    }
+    if (esBanda(p)) return irAMarcar(p, f);
     trasCaptura(p, f, null);
   };
+
+  // Marcar el testigo: 3 toques con lupa.
+  const imgT = document.getElementById("img-testigo");
+  if (imgT) {
+    const lupa = document.getElementById("lupa");
+    const ZOOM = 3;
+    let ultimo = null;
+    const posicion = (e) => {
+      const r = imgT.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      ultimo = [x, y];
+      // Lupa por encima del dedo, con la zona ampliada y una cruz en el centro
+      const tam = 130;
+      lupa.hidden = false;
+      lupa.style.left = `${x * r.width - tam / 2}px`;
+      const arriba = y * r.height - tam - 40;
+      lupa.style.top = `${arriba >= 0 ? arriba : y * r.height + 40}px`; // si no cabe encima, debajo
+      lupa.style.backgroundImage = `url("${imgT.src}")`;
+      lupa.style.backgroundSize = `${r.width * ZOOM}px ${r.height * ZOOM}px`;
+      lupa.style.backgroundPosition = `${-(x * r.width * ZOOM - tam / 2)}px ${-(y * r.height * ZOOM - tam / 2)}px`;
+    };
+    imgT.style.touchAction = "none";
+    let arrastrando = null; // índice del punto que se está moviendo
+    const cercano = (e) => { // punto ya puesto a menos de 36 px del dedo
+      const r = imgT.getBoundingClientRect();
+      let mejor = null, dmin = 36;
+      capturas.marcar.puntos.forEach(([x, y], i) => {
+        const d = Math.hypot(r.left + x * r.width - e.clientX, r.top + y * r.height - e.clientY);
+        if (d < dmin) { dmin = d; mejor = i; }
+      });
+      return mejor;
+    };
+    imgT.onpointerdown = (e) => {
+      arrastrando = cercano(e);
+      if (arrastrando == null && capturas.marcar.puntos.length >= 3) return;
+      imgT.setPointerCapture(e.pointerId);
+      posicion(e);
+    };
+    imgT.onpointermove = (e) => {
+      if (lupa.hidden) return;
+      posicion(e);
+      if (arrastrando != null) { // mover el punto en vivo
+        const el = document.querySelectorAll(".punto-testigo")[arrastrando];
+        if (el) { el.style.left = `${ultimo[0] * 100}%`; el.style.top = `${ultimo[1] * 100}%`; }
+      }
+    };
+    imgT.onpointerup = () => {
+      lupa.hidden = true;
+      if (!ultimo) return;
+      const punto = [+ultimo[0].toFixed(4), +ultimo[1].toFixed(4)];
+      if (arrastrando != null) capturas.marcar.puntos[arrastrando] = punto;
+      else if (capturas.marcar.puntos.length < 3) capturas.marcar.puntos.push(punto);
+      else return;
+      arrastrando = null; ultimo = null;
+      vibrar(15);
+      pintar();
+    };
+    imgT.onpointercancel = () => { lupa.hidden = true; ultimo = null; arrastrando = null; };
+    if (imgT.complete) pintarResultadoTestigo(); else imgT.onload = pintarResultadoTestigo;
+    on("deshacer", () => { capturas.marcar.puntos.pop(); capturas.marcar.ia = "no"; pintar(); });
+    on("probar-ia", () => sugerirIA(p));
+    on("otra-foto", () => { URL.revokeObjectURL(capturas.marcar.url); delete capturas.marcar; marcando = null; pintar(); });
+    on("usar-medida", () => {
+      const { archivo, url, puntos } = capturas.marcar;
+      delete capturas.marcar;
+      marcando = null;
+      const marcas = Object.fromEntries(MARCAS.map((m, i) => [m.id, puntos[i]]));
+      trasCaptura(p, archivo, null, null, marcas);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    });
+  }
 
   // Marcar la moneda con un toque.
   const img = document.getElementById("img-marcar");
@@ -700,7 +1147,7 @@ function conectar(p) {
   document.querySelectorAll("[data-clave]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.clave;
     const paso = pasos[pasoDe(k)];
-    if (capturas[k]?.estado === "error" && capturas[k].archivo) return subirConReintentos(paso, capturas[k].archivo, capturas[k].moneda);
+    if (capturas[k]?.estado === "error" && capturas[k].archivo) return subirConReintentos(paso, capturas[k].archivo, capturas[k].moneda, null, capturas[k].marcas);
     volverA = estado.paso;
     irA(pasoDe(k));
   }));
@@ -712,6 +1159,8 @@ function conectar(p) {
 }
 
 async function empezar(modo) {
+  const permisoNivel = Nivel.pedirPermiso(); // iOS: tiene que ser lo primero dentro del toque
+  Nivel.reiniciar();
   document.querySelectorAll(".opcion").forEach((b) => (b.disabled = true));
   try {
     const matricula = document.getElementById("matricula").value.trim();
@@ -723,6 +1172,7 @@ async function empezar(modo) {
     estado = { id: insp.id, modo, matricula: insp.matricula, inicio: Date.now(), fin: null, paso: 0 };
     pasos = construirPasos(modo);
     if (hayCamaraIntegrada()) await encenderCamara(); // pedir permiso con el toque del usuario
+    await permisoNivel;
     irA(1);
   } catch (e) {
     alert("No hay conexión con el servidor: " + e.message);
@@ -765,7 +1215,7 @@ async function recuperar() {
       }
     }
     if (insp.video) capturas.video = { estado: "ok", progreso: 1, url: `${API}/inspecciones/${insp.id}/archivos/${insp.video}` };
-    if (pasos[estado.paso]?.tipo === "informe") estado.paso = Math.max(1, idx("resumen"));
+    if (pasos[estado.paso]?.tipo === "informe") estado.paso = estado.modo === "vehiculo" ? idx("coche") : Math.max(1, idx("resumen"));
   } catch {
     localStorage.removeItem(CLAVE_LOCAL);
   }
@@ -774,6 +1224,7 @@ async function recuperar() {
 // Cronómetro visible: objetivo < 3 min por vehículo (< 1 min por neumático).
 setInterval(() => {
   const el = document.getElementById("crono");
+  if (!el) return; // quitado de la barra (lo pidió el equipo); el tiempo total sigue saliendo en el informe
   if (!estado.inicio) { el.hidden = true; return; }
   const seg = ((estado.fin || Date.now()) - estado.inicio) / 1000;
   el.hidden = false;

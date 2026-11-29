@@ -27,12 +27,17 @@ METODOS = {"claude": "claude-vision", "gemini": "gemini-vision"}
 
 
 def proveedor_vision() -> str:
-    """'claude' (por defecto) o 'gemini', según RODI_PROVEEDOR_VISION en el .env."""
+    """'claude' o 'gemini', según RODI_PROVEEDOR_VISION en el .env; sin elegir, el que tenga clave."""
     from dotenv import load_dotenv
 
     load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
-    p = (os.getenv("RODI_PROVEEDOR_VISION") or "claude").strip().lower()
-    return p if p in METODOS else "claude"
+    p = (os.getenv("RODI_PROVEEDOR_VISION") or "").strip().lower()
+    if p in METODOS:
+        return p
+    # Sin elegir: el que tenga clave (en un portátil con solo GEMINI_API_KEY, Claude fallaría siempre).
+    if os.getenv("GEMINI_API_KEY") and not os.getenv("ANTHROPIC_API_KEY"):
+        return "gemini"
+    return "claude"
 
 
 def interpretar(lectura: LecturaModelo, hoy: date | None = None, metodo: str = METODO) -> LecturaFlanco:

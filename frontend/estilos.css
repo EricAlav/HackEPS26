@@ -226,3 +226,183 @@ a.opcion { text-decoration: none; box-sizing: border-box; }
   .acciones { padding-top: 6px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .disparador { flex-basis: 68px; height: 68px; }
 }
+
+/* --- Nivel de ángulo para las fotos de banda (nivel.js) --- */
+.plantilla .horizonte { stroke: #ff5a4f; stroke-width: 4; stroke-dasharray: 14 8; filter: drop-shadow(0 0 2px #000); }
+.plantilla .horizonte.ok { stroke: #33d17a; stroke-dasharray: none; }
+.nivel-estado {
+  position: absolute; left: 8px; right: 8px; top: 8px; padding: 6px 10px; border-radius: 10px;
+  font: 700 .95rem var(--fuente); text-align: center; color: #fff; background: rgba(0,0,0,.6);
+}
+.nivel-estado.ok { background: rgba(26, 140, 70, .9); }
+.nivel-estado.mal { background: rgba(190, 50, 40, .85); }
+.recalibrar {
+  position: absolute; right: 8px; bottom: 8px; padding: 6px 10px; border: 0; border-radius: 10px;
+  font: 700 .85rem var(--fuente); color: #fff; background: rgba(0,0,0,.55);
+}
+.disparador.listo { border-color: #33d17a; }
+.disparador.armado { border-color: #ff9f1a; animation: armado .8s ease-in-out infinite alternate; }
+@keyframes armado { to { box-shadow: 0 0 0 3px #fff, 0 0 0 12px rgba(255,159,26,.35); } }
+.calibrar { color: var(--texto); max-width: 320px; margin: 8px auto; }
+.calibrar svg { width: 100%; }
+.disparador:not(.listo) { opacity: .45; }
+.nivel-estado.parpadeo { animation: parpadeo .2s linear 3; }
+@keyframes parpadeo { 50% { transform: scale(1.06); } }
+
+/* --- Nivel 3 por testigo de desgaste: 3 toques con lupa --- */
+#marcar-zona { overflow: visible; }
+.marcar img { border-radius: var(--radio); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.punto-testigo {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid; border-radius: 50%;
+  box-shadow: 0 0 0 2px #000; pointer-events: none;
+}
+.punto-testigo span { position: absolute; left: 22px; top: -6px; font: 800 14px var(--fuente); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.lupa {
+  position: absolute; width: 130px; height: 130px; border-radius: 50%; border: 3px solid #fff; pointer-events: none;
+  box-shadow: 0 4px 16px rgba(0,0,0,.5); background-repeat: no-repeat; background-color: #000; z-index: 5;
+}
+.lupa::before, .lupa::after { content: ""; position: absolute; background: #ff4d4d; }
+.lupa::before { left: 64px; top: 40px; width: 2px; height: 50px; }
+.lupa::after { top: 64px; left: 40px; height: 2px; width: 50px; }
+.ejemplo-testigo { width: 100%; max-width: 320px; display: block; margin: 4px auto; color: var(--texto); }
+
+/* --- Modo vehículo: coche con las 4 ruedas + panel --- */
+.coche-grande { display: block; width: 100%; max-width: 420px; margin: 4px auto; }
+.coche-grande .carroceria { fill: #fff; stroke: #8a93a6; stroke-width: 3; }
+.coche-grande .cristal { fill: #e8efff; }
+.coche-grande .rueda { fill: #3a3a3e; stroke: #1f1f22; stroke-width: 2; transition: fill .2s; }
+.coche-grande .rueda.a-medias { fill: #8a93a6; }
+.coche-grande .rueda.hecha { fill: var(--azul); }
+.coche-grande .rueda.sem-ok { fill: var(--verde); }
+.coche-grande .rueda.sem-ambar { fill: var(--ambar); }
+.coche-grande .rueda.sem-error { fill: var(--rojo); }
+.coche-grande .rueda-boton { cursor: pointer; }
+.coche-grande .rueda-boton:hover .rueda, .coche-grande .rueda-boton:focus .rueda { stroke: var(--amarillo); stroke-width: 5; }
+.coche-grande .marca-ok { fill: #fff; font: 800 26px var(--fuente); pointer-events: none; }
+.coche-grande .rueda-nombre { fill: var(--texto); font: 800 18px var(--fuente); }
+.coche-grande .rueda-dato { fill: var(--gris); font: 600 14px var(--fuente); }
+.nota.centro { text-align: center; }
+.semaforo-tarjeta .boton { width: 100%; margin-top: 6px; }
+.subir-archivo { display: block; margin: 8px auto 0; text-align: center; color: var(--gris); text-decoration: underline; cursor: pointer; font-size: .95rem; }
+.subir-archivo input { display: none; }
+.nota.aviso-suave { color: #9a5b00; }
+.boton-ia { width: 100%; margin: 6px 0; }
+
+/* --- Aspecto más sobrio: barra con atrás, sin iconos decorativos, ficha del neumático, PDF --- */
+.barra { gap: 10px; }
+.volver-barra { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 8px;
+  width: 38px; height: 34px; font-size: 1.2rem; cursor: pointer; flex: 0 0 auto; }
+.volver-barra:hover { border-color: var(--amarillo); color: var(--amarillo); }
+.marca { color: #fff; margin-right: auto; } .marca .rodi { color: var(--amarillo); }
+.opcion { padding: 16px 18px; border-left: 6px solid var(--amarillo); }
+.opcion b { font-size: 1.1rem; }
+.ficha-cod { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 8px; font-size: .9rem; }
+.ficha-cod b { flex-basis: 100%; font-size: 1.05rem; }
+.ficha-cod span { background: #f2f3f5; border-radius: 6px; padding: 3px 8px; color: #3a3f4b; }
+.boton.pdf { display: block; text-align: center; text-decoration: none; margin: 10px 0; background: var(--negro); color: #fff; }
+
+/* ======================================================================================
+   v3 · Identidad Rodi Motor Services (presentación oficial): carbón + amarillo #F6D000,
+   titulares stencil (Saira Stencil One), texto Fira Sans, etiquetas amarillas en mayúsculas.
+   ====================================================================================== */
+:root {
+  --carbon: #36373A; --negro: #1F1F22; --amarillo: #F6D000; --fondo: #F2F2F3; --borde: #E2E2E5;
+  --verde: #2E9E57; --ambar: #F08A24; --rojo: #D93A2F; --gris: #6B6B70; --radio: 14px;
+  --fuente-stencil: "Saira Stencil One", "Fira Sans Condensed", system-ui, sans-serif;
+}
+body { background: var(--fondo); font-size: 16px; }
+.barra { background: var(--carbon); border-bottom: 3px solid var(--amarillo); padding: 10px 16px; }
+.marca { font-family: var(--fuente-stencil); font-size: 1.05rem; letter-spacing: .6px; color: #fff; text-transform: uppercase; line-height: 1.05; }
+.marca .rodi { color: var(--amarillo); }
+.marca small { display: block; font-family: var(--fuente); font-size: .62rem; letter-spacing: 2.5px; color: #c9c9cc; font-weight: 600; }
+.volver-barra { border-color: rgba(255,255,255,.25); border-radius: 10px; }
+.progreso { height: 4px; background: #d6d6da; }
+main { padding-top: 20px; }
+
+/* Etiqueta amarilla en mayúsculas (como «EL REPTE EN UNA FRASE» de la presentación) */
+.paso { display: inline-block; background: var(--amarillo); color: var(--negro); font-family: var(--fuente-titulos);
+  font-weight: 700; font-size: .78rem; letter-spacing: 1.6px; text-transform: uppercase; padding: 4px 12px; border-radius: 99px; margin: 0 0 8px; }
+h1 { font-family: var(--fuente-stencil); font-weight: 400; font-size: 1.7rem; letter-spacing: .3px; color: var(--negro); }
+h2 { font-family: var(--fuente-titulos); text-transform: uppercase; letter-spacing: 1.2px; font-size: .95rem; color: var(--carbon);
+  margin: 22px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--amarillo); }
+.nota { font-size: .88rem; }
+
+/* Portada */
+.hero { background: var(--carbon); color: #fff; border-radius: 18px; padding: 22px 20px 20px; margin: 0 0 6px; position: relative; overflow: hidden; }
+.hero::after { content: ""; position: absolute; right: -40px; top: -40px; width: 150px; height: 150px; border-radius: 50%;
+  border: 22px solid rgba(246, 208, 0, .18); }
+.hero .titular { color: #fff; font-size: 2.3rem; margin: 6px 0 6px; }
+.hero p:last-child { margin: 0; color: #d4d4d8; font-size: .95rem; max-width: 34ch; }
+.opcion { border: 1px solid var(--borde); border-left: 6px solid var(--amarillo); border-radius: var(--radio); box-shadow: none; padding: 16px 18px; }
+.opcion:hover { border-color: var(--carbon); border-left-color: var(--amarillo); }
+.opcion b { font-family: var(--fuente-titulos); font-size: 1.15rem; text-transform: uppercase; letter-spacing: .5px; }
+.campo { font-weight: 600; }
+.campo input { border: 1px solid var(--borde); background: #fff; }
+
+/* Botones */
+.boton { border-radius: 12px; min-height: 54px; font-size: 1rem; letter-spacing: .8px; box-shadow: 0 2px 0 rgba(0,0,0,.12); }
+.boton.secundario { background: #fff; border: 1.5px solid var(--carbon); color: var(--carbon); box-shadow: none; }
+a.boton { text-decoration: none; }
+.acciones { background: linear-gradient(transparent, var(--fondo) 35%); }
+
+/* Estado (pastilla) sólido */
+.estado { background: #8a8a90; color: #fff; font-family: var(--fuente-titulos); text-transform: uppercase; letter-spacing: .8px; font-size: .74rem; padding: 4px 10px; }
+.estado.ok { background: var(--verde); color: #fff; }
+.estado.ambar { background: var(--ambar); color: #fff; }
+.estado.error { background: var(--rojo); color: #fff; }
+
+/* Coche */
+.coche-grande { max-width: 400px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.08)); }
+.coche-grande .carroceria { fill: #fff; stroke: #c9c9ce; stroke-width: 2.5; }
+.coche-grande .cristal { fill: #e9e9ec; }
+.coche-grande .rueda { fill: var(--carbon); stroke: none; }
+.coche-grande .rueda.a-medias { fill: #9a9aa0; }
+.coche-grande .rueda.hecha { fill: var(--negro); }
+.coche-grande .rueda-boton:hover .rueda, .coche-grande .rueda-boton:focus .rueda { stroke: var(--amarillo); stroke-width: 5; }
+.coche-grande .rueda-nombre { font-family: var(--fuente-stencil); font-weight: 400; fill: var(--negro); }
+.coche-grande .rueda-dato { font-family: var(--fuente); font-weight: 600; }
+
+/* ---- Tarjeta de resultado de una rueda ---- */
+.rc { background: #fff; border: 1px solid var(--borde); border-radius: 16px; margin: 12px 0; overflow: hidden; }
+.rc-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px;
+  background: var(--carbon); color: #fff; border-bottom: 3px solid #8a8a90; }
+.rc-ok .rc-cab { border-bottom-color: var(--verde); } .rc-ambar .rc-cab { border-bottom-color: var(--ambar); } .rc-error .rc-cab { border-bottom-color: var(--rojo); }
+.rc-pos { font-family: var(--fuente-titulos); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+.rc-cuerpo { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 16px 16px 6px; }
+.rc-mm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.rc-num { font-family: var(--fuente-stencil); font-size: 3.4rem; line-height: .95; color: var(--negro); }
+.rc-ok .rc-num { color: var(--verde); } .rc-ambar .rc-num { color: var(--ambar); } .rc-error .rc-num { color: var(--rojo); }
+.rc-ud { font-family: var(--fuente-titulos); font-weight: 700; font-size: 1.2rem; color: var(--gris); }
+.rc-mm small { flex-basis: 100%; color: var(--gris); font-size: .78rem; text-transform: uppercase; letter-spacing: 1px; }
+.rc-zonas { display: flex; gap: 10px; }
+.rc-zona { display: flex; flex-direction: column; align-items: center; width: 52px; }
+.rc-col { height: 64px; width: 18px; background: #ececef; border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }
+.rc-barra { width: 100%; background: #9a9aa0; border-radius: 6px 6px 0 0; }
+.rc-barra.ok { background: var(--verde); } .rc-barra.ambar { background: var(--ambar); } .rc-barra.error { background: var(--rojo); }
+.rc-zona b { font-size: .95rem; margin-top: 4px; } .rc-zona span { font-size: .68rem; color: var(--gris); text-transform: uppercase; letter-spacing: .6px; }
+.rc-escala { position: relative; display: flex; height: 10px; margin: 10px 16px 0; border-radius: 99px; overflow: visible; }
+.rc-escala i { display: block; height: 100%; }
+.rc-escala .e-il { flex: 1.6; background: #a3241b; border-radius: 99px 0 0 99px; } .rc-escala .e-ca { flex: 1.4; background: var(--rojo); }
+.rc-escala .e-pl { flex: 1; background: var(--ambar); } .rc-escala .e-ok { flex: 4; background: var(--verde); border-radius: 0 99px 99px 0; }
+.rc-escala em { position: absolute; top: -5px; width: 4px; height: 20px; margin-left: -2px; background: var(--negro); border-radius: 2px; box-shadow: 0 0 0 2px #fff; }
+.rc-escala-txt { display: grid; grid-template-columns: 1.6fr 1.4fr 1fr 4fr auto; margin: 3px 16px 0; font-size: .68rem; color: var(--gris); }
+.rc-consejo { margin: 10px 16px 14px; font-weight: 600; }
+.rc-cargando { display: flex; align-items: center; gap: 12px; padding: 16px; color: var(--gris); }
+.rc-cargando .spinner { width: 28px; height: 28px; margin: 0; border-width: 4px; }
+.rc-ficha { border-top: 1px solid var(--borde); padding: 12px 16px 14px; background: #fafafa; }
+.rc-ficha-tit { font-family: var(--fuente-titulos); font-weight: 700; font-size: 1.1rem; letter-spacing: .5px; margin-bottom: 8px; }
+.rc-ficha-tit.tenue { font-weight: 500; color: var(--gris); font-size: .95rem; margin: 0; }
+.rc-datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rc-dato { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 6px 8px; }
+.rc-dato span { display: block; font-size: .66rem; text-transform: uppercase; letter-spacing: .8px; color: var(--gris); }
+.rc-dato b { font-size: .92rem; }
+
+/* Semáforo del mostrador y otros */
+.semaforo-tarjeta { border: 1px solid var(--borde); box-shadow: none; }
+.semaforo-tarjeta h3 { font-family: var(--fuente-titulos); text-transform: uppercase; letter-spacing: 1px; font-size: .9rem; }
+.tarjeta { border: 1px solid var(--borde); box-shadow: none; }
+.aviso { border-radius: 10px; }
+.aviso-flotante { background: var(--carbon); border-left: 5px solid var(--amarillo); }
+.mini-resultado { border: 1px solid var(--borde); box-shadow: none; }
+.subir-archivo { font-weight: 600; color: var(--carbon); }
+@media (max-width: 380px) { .rc-datos { grid-template-columns: repeat(2, 1fr); } .rc-num { font-size: 2.8rem; } .rc-zona { width: 44px; } }

@@ -43,6 +43,7 @@ from backend.contratos import (
     PistaMoneda,
     Posicion,
     Referencia,
+    estado_por_profundidad,
 )
 from backend.nivel2_flanco import leer_flanco
 from backend.nivel3_dibujo import medir_dibujo
@@ -52,7 +53,8 @@ try:  # umbral de fiabilidad del nivel 3: LIDER lo va a mover a contratos.py
 except ImportError:
     from backend.nivel4_informe.informe import CONFIANZA_MIN  # mientras tanto, el del nivel 4 (no se duplica)
 
-from backend.nivel3_dibujo import comprobar_foto_banda
+from backend.nivel3_dibujo import comprobar_foto_banda, comprobar_rafaga_banda
+from backend.nivel3_dibujo.testigo import MarcasTestigo, MedidaTestigo, medir_por_testigo
 
 log = logging.getLogger("app_movil")
 
@@ -114,6 +116,8 @@ class Inspeccion(BaseModel):
     creada: datetime
     # Dónde está la moneda en cada foto de banda (plantilla o toque): pistas["DI-banda_centro"]
     pistas: dict[str, PistaMoneda] = Field(default_factory=dict)
+    # Método del testigo de desgaste: los 3 toques sobre cada foto de banda: marcas["DI-banda_centro"]
+    marcas: dict[str, MarcasTestigo] = Field(default_factory=dict)
     # fotos[pos][tipo] = nombre del archivo en la carpeta de la inspección
     fotos: dict[Posicion, dict[TipoFoto, str]] = Field(default_factory=dict)
     # versión de cada foto (sube al repetirla): descarta análisis obsoletos
@@ -300,17 +304,63 @@ def analizar_flanco(id_: str, pos: Posicion) -> None:
         guardar(insp)
 
 
+def _tamano(ruta: Path) -> tuple[int, int]:
+    from PIL import Image, ImageOps
+
+    with Image.open(ruta) as img:
+        return ImageOps.exif_transpose(img).size  # como la ve el móvil (con la rotación EXIF aplicada)
+
+
+def medir_testigo_foto(ruta: Path, marcas: MarcasTestigo) -> MedidaTestigo:
+    try:
+        return medir_por_testigo(*_tamano(ruta), marcas)
+    except Exception as e:
+        log.exception("medir_por_testigo ha fallado")
+        return MedidaTestigo(error=f"error interno del nivel 3: {type(e).__name__}")
+
+
+def dibujo_por_testigo(rutas: list[Path], marcas: list[MarcasTestigo]) -> MedidaDibujo:
+    """Las 3 bandas medidas con el testigo de desgaste → MedidaDibujo (mismo contrato que la moneda)."""
+    mm: dict[str, float] = {}
+    errores, confianzas = [], []
+    for i, (ruta, m) in enumerate(zip(rutas, marcas)):
+        r = medir_testigo_foto(ruta, m)
+        if r.profundidad_mm is None:
+            errores.append(f"foto {i + 1} ({ZONAS_DIBUJO[i]}): {r.error}")
+        else:
+            mm[ZONAS_DIBUJO[i]] = r.profundidad_mm
+            confianzas.append(r.confianza)
+    if not mm:
+        return MedidaDibujo(metodo="testigo_1_6mm", errores=errores)
+    minimo = min(mm.values())
+    return MedidaDibujo(
+        interior_mm=mm.get("interior"), centro_mm=mm.get("centro"), exterior_mm=mm.get("exterior"),
+        minimo_mm=minimo, estado=estado_por_profundidad(minimo), confianza=min(confianzas),
+        metodo="testigo_1_6mm", notas=["medido con el testigo de desgaste (1,6 mm) como regla"], errores=errores,
+    )
+
+
+ZONAS_DIBUJO = ("interior", "centro", "exterior")
+
+
 def analizar_dibujo(id_: str, pos: Posicion) -> None:
     with _candado(id_):
         insp = cargar(id_)
         nombres = [insp.fotos.get(pos, {}).get(b) for b in BANDAS]
         versiones = [insp.versiones.get(_clave(pos, b)) for b in BANDAS]
         pistas = [insp.pistas.get(_clave(pos, b)) for b in BANDAS]
+        marcas = [insp.marcas.get(_clave(pos, b)) for b in BANDAS]
     if not all(nombres):
         return
     try:
-        imagenes = [(_dir_inspeccion(id_) / n).read_bytes() for n in nombres]
-        medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR, pistas=pistas if any(pistas) else None)
+
+        if all(marcas):  # método del testigo de desgaste (3 toques)
+            medida = dibujo_por_testigo([_dir_inspeccion(id_) / n for n in nombres], marcas)
+        else:  # método de la moneda
+            imagenes = [(_dir_inspeccion(id_) / n).read_bytes() for n in nombres]
+            rafagas = [[f.read_bytes() for f in _extras(id_, pos, b)] for b in BANDAS]
+            extra = {"rafagas": rafagas} if any(rafagas) else {}  # solo si la app ha mandado ráfaga
+            medida = medir_dibujo(imagenes, Referencia.MONEDA_1EUR, pistas=pistas if any(pistas) else None, **extra)
     except Exception as e:
         log.exception("medir_dibujo ha fallado")
         medida = MedidaDibujo(errores=[f"error interno del nivel 3: {type(e).__name__}"])
@@ -329,12 +379,25 @@ def analizar_dibujo(id_: str, pos: Posicion) -> None:
             elif medidas[b] is not None:
                 a.repetir.pop(b, None)  # se ha medido bien: olvida el aviso de la comprobación rápida
         guardar(insp)
+    # Semáforo del mostrador: en cuanto hay una medida nueva, se manda solo (si la placa no está, no pasa nada).
+    if medida.interior_mm is not None or medida.centro_mm is not None or medida.exterior_mm is not None:
+        try:
+            resultado = mandar_semaforo(id_)
+            log.info("Semáforo: %s", resultado["mensaje"])
+        except Exception:
+            log.exception("No se ha podido mandar al semáforo")
 
 
-def comprobar_banda(imagen: bytes, pista: PistaMoneda | None = None) -> str | None:
-    """Comprobación rápida de UNA foto de banda (VISION). Devuelve el motivo para repetirla o None."""
+def _extras(id_: str, pos: Posicion, tipo: TipoFoto) -> list[Path]:
+    """Fotos extra de la ráfaga de una banda (nivel 3): <pos>_<tipo>_r<N>.jpg, junto a la principal."""
+    return sorted(_dir_inspeccion(id_).glob(f"{pos.value}_{tipo.value}_r*.jpg"))
+
+
+def comprobar_banda(imagen: bytes, pista: PistaMoneda | None = None, extras: list[bytes] | None = None) -> str | None:
+    """Comprobación rápida de una foto de banda (o ráfaga) (VISION). Devuelve el motivo para repetirla o None."""
     try:
-        problemas = [p for p in comprobar_foto_banda(imagen, pista=pista) if not _es_error_de_sistema(p)]
+        crudos = comprobar_rafaga_banda([imagen, *extras], pista=pista) if extras else comprobar_foto_banda(imagen, pista=pista)
+        problemas = [p for p in crudos if not _es_error_de_sistema(p)]
     except Exception:
         log.exception("comprobar_foto_banda ha fallado")
         return None
@@ -380,10 +443,20 @@ def subir_foto(
     pista: str | None = Form(
         None, description='PistaMoneda en JSON {"x","y","r"} (0-1): dónde está la moneda en la foto de banda'
     ),
+    extras: list[UploadFile] | None = File(None, description="Banda: más fotos de la misma zona (ráfaga); vale la mediana"),
+    marcas: str | None = Form(
+        None, description='Banda, método del testigo: {"goma":[x,y],"testigo":[x,y],"fondo":[x,y]} en proporción 0-1'
+    ),
 ) -> Inspeccion:
     cargar(id_)  # 404 si no existe
     if not (foto.content_type or "").startswith("image/"):
         raise HTTPException(415, "Se esperaba una imagen")
+    marcas_testigo = None
+    if marcas and tipo in BANDAS:
+        try:
+            marcas_testigo = MarcasTestigo.model_validate(json.loads(marcas))
+        except ValueError:
+            raise HTTPException(422, "Marcas del testigo no válidas")
     pista_moneda = None
     if pista and tipo in BANDAS:
         try:
@@ -392,9 +465,21 @@ def subir_foto(
             raise HTTPException(422, "Posición de la moneda no válida")
     nombre = f"{pos.value}_{tipo.value}{_extension(foto, '.jpg')}"
     _guardar_subida(foto, _dir_inspeccion(id_) / nombre, MAX_FOTO)
+    rutas_extra: list[Path] = []
+    if tipo in BANDAS:
+        for viejo in _extras(id_, pos, tipo):  # la ráfaga anterior de esta banda ya no vale
+            viejo.unlink(missing_ok=True)
+        for i, extra in enumerate((extras or [])[:7]):
+            destino = _dir_inspeccion(id_) / f"{pos.value}_{tipo.value}_r{i}.jpg"
+            _guardar_subida(extra, destino, MAX_FOTO)
+            rutas_extra.append(destino)
     # Banda: comprobación rápida y local ANTES de responder, para avisar al momento.
     ruta = _dir_inspeccion(id_) / nombre
-    aviso = comprobar_banda(ruta.read_bytes(), pista_moneda) if tipo in BANDAS else None
+    if marcas_testigo:
+        aviso = medir_testigo_foto(ruta, marcas_testigo).error
+    else:
+        aviso = (comprobar_banda(ruta.read_bytes(), pista_moneda, [r.read_bytes() for r in rutas_extra])
+                 if tipo in BANDAS else None)
 
     with _candado(id_):
         insp = cargar(id_)
@@ -408,6 +493,10 @@ def subir_foto(
             insp.pistas[clave] = pista_moneda
         else:
             insp.pistas.pop(clave, None)  # foto repetida sin pista: no reutilizar la vieja
+        if marcas_testigo:
+            insp.marcas[clave] = marcas_testigo
+        else:
+            insp.marcas.pop(clave, None)
         a = insp.analisis.setdefault(pos, AnalisisNeumatico())
         a.repetir.pop(tipo, None)
         if aviso:
@@ -540,6 +629,10 @@ def subir_escaneo(archivos: list[UploadFile] = File(...), nombre: str = Form("")
         archivos=nombres,
     )
     (d / "escaneo.json").write_text(esc.model_dump_json(indent=2), encoding="utf-8")
+    try:  # el análisis 3D (profundidad, imágenes...) empieza ya, en segundo plano
+        api_3d.lanzar(id_)
+    except Exception:
+        log.exception("no se ha podido lanzar el análisis 3D")
     return _cargar_escaneo(id_)
 
 
@@ -558,12 +651,92 @@ def lista_escaneos() -> list[Escaneo]:
     return sorted(escaneos, key=lambda e: e.creado, reverse=True)
 
 
+# Análisis 3D de la banda (backend/escaneo3d): sus rutas (/analisis, /medir, /perfil) van antes
+# que la de los archivos del escaneo, que si no las capturaría.
+from backend.escaneo3d import api as api_3d  # noqa: E402
+
+router.include_router(api_3d.router)
+
+
 @router.get("/escaneos/{id_}/{nombre}")
 def ver_archivo_escaneo(id_: str, nombre: str):
     esc = _cargar_escaneo(id_)
     if nombre not in esc.archivos:  # solo archivos registrados
         raise HTTPException(404, "Archivo no encontrado")
     return FileResponse(_dir_escaneo(id_) / nombre)
+
+
+@router.post("/testigo/puntos")
+def testigo_puntos(foto: UploadFile = File(...)) -> dict:
+    """Nivel 3: Gemini propone los 3 puntos del testigo de desgaste sobre la foto (la app los deja corregir)."""
+    from backend.nivel3_dibujo.testigo_ia import detectar_puntos
+
+    datos = foto.file.read(MAX_FOTO + 1)
+    if len(datos) > MAX_FOTO:
+        raise HTTPException(413, "Foto demasiado grande")
+    r = detectar_puntos(datos)
+    return r.model_dump()
+
+
+@router.post("/inspecciones/{id_}/semaforo")
+def enviar_semaforo(id_: str) -> dict:
+    """Manda el estado de las ruedas al semáforo del mostrador (Arduino UNO Q por USB, ver backend/semaforo.py).
+
+    También se llama solo al acabar de medir cada rueda (analizar_dibujo)."""
+    return mandar_semaforo(id_)
+
+
+def mandar_semaforo(id_: str) -> dict:
+    from backend import semaforo
+
+    insp = cargar(id_)
+    ruedas = {}
+    for pos in insp.posiciones():
+        a = insp.analisis.get(pos, AnalisisNeumatico())
+        d = a.dibujo if a.dibujo_fiable else None
+        cod = a.flanco.codigo if a.flanco and a.flanco.codigo and a.flanco.codigo.valido else None
+        ruedas[pos.value] = {
+            "i": d.interior_mm if d else None, "c": d.centro_mm if d else None, "e": d.exterior_mm if d else None,
+            "codigo": cod.texto_original if cod else None,
+        }
+    datos = semaforo.datos_semaforo(id_, ruedas)
+    if insp.modo == "neumatico":  # un solo neumático (stand): no es "delantera izquierda"
+        for r in datos["ruedas"]:
+            r["nombre"] = "NEUMATICO"
+    if not datos["ruedas"]:
+        return {"ok": False, "mensaje": "Aún no hay ninguna rueda medida", "datos": datos}
+    ok, mensaje = semaforo.enviar_a_placa(datos)
+    return {"ok": ok, "mensaje": mensaje, "datos": datos}
+
+
+@router.get("/inspecciones/{id_}/informe.pdf")
+def informe_pdf(id_: str, descargar: bool = False):
+    """Informe formal en PDF (A4) para el cliente: estado, ficha de cada neumático, fotos y método."""
+    from fastapi.responses import Response
+
+    from backend import informe_pdf as pdf
+
+    insp = cargar(id_)
+    inf = informe(id_)
+    ruedas, fotos = {}, {}
+    for pos in insp.posiciones():
+        a = insp.analisis.get(pos, AnalisisNeumatico())
+        ruedas[pos.value] = {
+            "dibujo": a.dibujo if a.dibujo_fiable else None,
+            "codigo": a.flanco.codigo if a.flanco else None,
+            "leido": a.flanco.texto_detectado if a.flanco else "",
+        }
+        fotos[pos.value] = {t.value: _dir_inspeccion(id_) / n for t, n in insp.fotos.get(pos, {}).items()}
+    html = pdf.html_informe(id_=id_, matricula=insp.matricula, modo=insp.modo, creada=insp.creada,
+                            ruedas=ruedas, cliente=inf.cliente, fotos=fotos)
+    try:
+        datos = pdf.generar_pdf(html)
+    except Exception as e:
+        log.exception("No se ha podido generar el PDF")
+        raise HTTPException(500, f"No se ha podido generar el PDF: {e}")
+    nombre = f"informe-rodi-{(insp.matricula or id_[:8]).replace(' ', '')}.pdf"
+    modo = "attachment" if descargar else "inline"  # ?descargar=1 → se guarda directamente en el móvil/ordenador
+    return Response(datos, media_type="application/pdf", headers={"Content-Disposition": f'{modo}; filename="{nombre}"'})
 
 
 @router.get("/inspecciones/{id_}/informe", response_model=Informe)

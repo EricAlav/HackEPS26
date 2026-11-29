@@ -36,7 +36,8 @@ log = logging.getLogger("nivel2.gemini")
 # (el 429 de 3.5-flash dice 'model': 'gemini-3.6-flash'). Por eso el respaldo usa modelos
 # con cuota propia: así hay ~60 peticiones al día en lugar de 20.
 # 3.8-flash va primero (el mejor, con cuota propia); a ratos da 503/504 y entonces se pasa al siguiente.
-MODELOS_GEMINI = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+# 29/11 (madrugada): 3.8-flash da 504/503 en cada petición y hace perder ~20 s; va al final.
+MODELOS_GEMINI = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
 MODELO_GEMINI = MODELOS_GEMINI[0]
 REINTENTOS_POR_MODELO = 2  # intentos extra ante 503/500 antes de pasar al siguiente modelo
 TIMEOUT_S = 30  # por petición; si se cuelga, se pasa al siguiente modelo (GEMINI_TIMEOUT_S en el .env)

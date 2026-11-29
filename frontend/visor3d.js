@@ -16,6 +16,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import * as analisis from "./analisis3d.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 
@@ -83,6 +84,9 @@ let rasante = false;
 let ocultarSuelo = false;
 let marcador = null;
 let carga = 0; // para descartar cargas viejas
+let raiz = null; // el modelo tal como viene del archivo (sus coordenadas son las del servidor)
+let puntosHerr = []; // marcas de las herramientas distancia / corte
+let soloVista = false; // rueda entera: se ve, pero no se mide
 
 function estado(txt) {
   $("estado").textContent = txt || "";
@@ -141,8 +145,10 @@ function liberar() {
   pivote = null;
   mallas = [];
   datos = prof = null;
+  raiz = null;
   $("resumen").hidden = true;
   quitarMarcador();
+  quitarPuntosHerr();
 }
 
 async function leerModelo(esc, alProgreso) {
@@ -166,9 +172,13 @@ async function leerModelo(esc, alProgreso) {
   return new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ vertexColors: conColor, color: conColor ? 0xffffff : 0x9aa0aa }));
 }
 
-async function abrir(id) {
-  const esc = escaneos.find((e) => e.id === id);
+async function abrir(id, variante = null) {
+  // variante: URL de un GLB del análisis (limpio o banda reconstruida) en lugar del original.
+  let esc = escaneos.find((e) => e.id === id);
   if (!esc) return;
+  // variante "original": el escaneo tal cual, sin volver a pedir el análisis.
+  if (!variante) analisis.abrir(esc);
+  else if (variante !== "original") esc = { ...esc, modelo: "variante.glb", url: variante };
   const yo = ++carga;
   liberar();
   history.replaceState(null, "", `?id=${encodeURIComponent(id)}`);
@@ -186,6 +196,7 @@ async function abrir(id) {
   await new Promise((r) => setTimeout(r, 30));
   pivote = new THREE.Group();
   pivote.add(modelo);
+  raiz = modelo;
   scene.add(pivote);
   pivote.updateMatrixWorld(true);
   modelo.traverse((o) => {
@@ -212,6 +223,18 @@ async function abrir(id) {
   datos = analizarGeometria();
   colocarSuelo();
   encuadrar();
+  // Rueda entera: solo para verla (color real, sin ranuras ni medidas).
+  soloVista = datos.tamano > TAMANO_MAX_TROZO || analisis.soloVista();
+  document.body.classList.toggle("solo-vista", soloVista);
+  if (soloVista) {
+    modo = "real";
+    $("resumen").hidden = true;
+    aplicarModo();
+    $("leyenda").hidden = true;
+    estado("");
+    return;
+  }
+  if (modo === "real" && !variante) modo = "profundidad";
   aplicarModo();
   estado("");
   await calcularYColorear(); // el mecánico ve las ranuras y sus mm sin tocar nada
@@ -610,7 +633,7 @@ function mostrarResumen() {
     <div class="v3-chips">${lista
       .map((r, i) => `<span class="v3-chip" style="border-color:${semaforo(r.mm)[1]}">Ranura ${i + 1}${zona(i) ? ` · ${zona(i)}` : ""}<b>${mm(r.mm)} mm</b></span>`)
       .join("")}</div>
-    ${notas.map((t) => `<p class="v3-nota">⚠ ${t}</p>`).join("")}
+    ${notas.map((t) => `<p class="v3-nota">Aviso: ${t}</p>`).join("")}
     <small>${n} ranura${n > 1 ? "s" : ""} medida${n > 1 ? "s" : ""} en el escaneo 3D, de un borde al otro (nuevo ≈ 8 mm). Orientativo: comparado con calibre en 3 ruedas del stand, el 3D da entre 0,3 y 2,5 mm de más.</small>`;
   el.style.borderLeftColor = s[1];
   el.hidden = false;
@@ -678,12 +701,21 @@ function mostrarLectura(html, color) {
 }
 
 async function medirEn(e) {
-  if (!mallas.length) return;
+  if (!mallas.length || soloVista) return;
   const r = renderer.domElement.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const [hit] = raycaster.intersectObjects(mallas.map((m) => m.mesh), false);
   quitarMarcador();
   if (!hit) return;
+  const local = raiz.worldToLocal(hit.point.clone()); // coordenadas del archivo (las del servidor)
+  const herr = analisis.herramientaActual();
+  if (herr !== "medir") {
+    if (herr && puntosHerr.length >= 2) quitarPuntosHerr();
+    const html = await analisis.alTocar({ x: local.x, y: local.y, z: local.z }, datos.mmPorUnidad);
+    if (html) mostrarLectura(html, "var(--amarillo)");
+    return;
+  }
+  const delServidor = analisis.alTocar({ x: local.x, y: local.y, z: local.z }, datos.mmPorUnidad);
   if (!prof) {
     mostrarLectura("Calculando la hondura de las ranuras…");
     await calcularHondura();
@@ -701,13 +733,47 @@ async function medirEn(e) {
   marcador.position.copy(hit.point);
   scene.add(marcador);
   if (!mejor) {
-    mostrarLectura("Esto es la superficie de la goma. <small>Toca dentro de una ranura para ver cuánto dibujo queda.</small>");
+    const extra = (await delServidor) || "";
+    mostrarLectura(`Esto es la superficie de la goma. <small>Toca dentro de una ranura para ver cuánto dibujo queda.</small>${extra ? "<br>" + extra : ""}`);
     return;
   }
   const s = semaforo(mejor);
   marcador.material.color.set(s[1]);
-  mostrarLectura(`<b>≈ ${mm(mejor)} mm</b> de ranura · ${s[2]}<br><small>Estimado del escaneo 3D (nuevo ≈ 8 mm, mínimo legal 1,6 mm)</small>`, s[1]);
+  const extra = (await delServidor) || "";
+  mostrarLectura(`<b>≈ ${mm(mejor)} mm</b> de ranura · ${s[2]}<br><small>Estimado del escaneo 3D (nuevo ≈ 8 mm, mínimo legal 1,6 mm)</small>${extra ? "<br>" + extra : ""}`, s[1]);
 }
+
+function quitarPuntosHerr() {
+  for (const m of puntosHerr) {
+    scene.remove(m);
+    m.geometry.dispose();
+    m.material.dispose();
+  }
+  puntosHerr = [];
+}
+
+function marcarPuntoHerr(p) {
+  // p en coordenadas del archivo → mundo
+  if (!raiz || !datos) return;
+  const bola = new THREE.Mesh(new THREE.SphereGeometry(2.5 / datos.mmPorUnidad, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf6d000 }));
+  bola.position.copy(raiz.localToWorld(new THREE.Vector3(p.x, p.y, p.z)));
+  scene.add(bola);
+  puntosHerr.push(bola);
+  if (puntosHerr.length === 2) {
+    const g = new THREE.BufferGeometry().setFromPoints(puntosHerr.map((b) => b.position));
+    const linea = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf6d000 }));
+    scene.add(linea);
+    puntosHerr.push(linea);
+  }
+}
+
+analisis.iniciar({
+  alCambiarModelo: (url) => {
+    const id = $("lista").value;
+    abrir(id, url || "original");
+  },
+  marcarPunto: marcarPuntoHerr,
+});
 
 // ---------------------------------------------------------------- botones
 $("lista").addEventListener("change", (e) => abrir(e.target.value));
