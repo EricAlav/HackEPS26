@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@500;600;700;800&family=Fira+Sans:wght@400;500;600;700&family=Saira+Stencil+One&display=swap">
-  <link rel="stylesheet" href="presentacion.css?v=3">
+  <link rel="stylesheet" href="presentacion.css?v=4">
   <script type="importmap">
     { "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -133,10 +133,34 @@
     </div>
   </section>
 
+  <!-- 6b · ARDUINO: SEMÁFORO DEL MOSTRADOR -->
+  <section class="diapo oscura" data-titulo="Arduino"
+    data-notas="Y el resultado no se queda en el móvil: en el mostrador tenemos un semáforo físico con un Arduino UNO Q, una pantalla LCD de color y un zumbador. (Señala la pantalla.) En cuanto el servidor mide una rueda, le manda los datos por cable USB, así no depende del wifi del taller. La pantalla se pone del color de la peor zona, verde, ámbar o rojo, enseña los milímetros de las tres zonas y el diagnóstico: presión o alineación. Y pita cada vez que llega un informe nuevo, para que el mecánico se entere sin mirar el móvil.">
+    <header class="cab"><span class="num">06</span><h2>Semáforo en el mostrador</h2><span class="pts nuevo">ARDUINO</span></header>
+    <div class="dos">
+      <div class="lcd-caja entra">
+        <div class="lcd-marco">
+          <div class="lcd" id="lcd" role="img" aria-label="Pantalla LCD del semáforo">
+            <div class="lcd-l" id="lcd-1">RODI VISION</div>
+            <div class="lcd-l" id="lcd-2">Esperando datos</div>
+          </div>
+        </div>
+        <div class="lcd-pie"><span class="lcd-led" id="lcd-led"></span>Arduino UNO Q · LCD RGB 16×2 · zumbador</div>
+      </div>
+      <ol class="cadena">
+        <li class="entra"><b>Fotos con el móvil</b><span>las 4 ruedas, como siempre</span></li>
+        <li class="entra"><b>El servidor mide</b><span>y prepara los datos de cada rueda</span></li>
+        <li class="entra"><b>Cable USB</b><span>sin depender del wifi del taller</span></li>
+        <li class="entra"><b>Color de la peor zona</b><span>verde · ámbar · rojo, con los mm de las 3 zonas</span></li>
+        <li class="entra"><b>Diagnóstico y pitido</b><span>presión o alineación · pita con cada informe nuevo</span></li>
+      </ol>
+    </div>
+  </section>
+
   <!-- 7 · 3D: LA RUEDA -->
   <section class="diapo oscura destacada-3d" data-titulo="3D · La rueda"
     data-notas="Y aquí lo que más nos gusta: el escaneo 3D. Con el LiDAR del iPhone y Scaniverse escaneamos la rueda. (Gira la rueda con el ratón, cambia a «Original».) El escaneo original tiene agujeros: la parte que toca el suelo no se ve. Nuestro código reconstruye la rueda completa: rellena los huecos con la sección típica del neumático y cierra el anillo. Todo esto es código propio.">
-    <header class="cab"><span class="num">06</span><h2>Escaneo 3D con LiDAR</h2><span class="pts nuevo">EXTRA</span></header>
+    <header class="cab"><span class="num">07</span><h2>Escaneo 3D con LiDAR</h2><span class="pts nuevo">EXTRA</span></header>
     <div class="visor-grande" id="v-rueda"><div class="visor-estado" id="v-rueda-estado">Cargando el escaneo…</div></div>
     <div class="botonera">
       <button class="boton-p activo" data-modelo="rueda" type="button">Reconstruida por nosotros</button>
@@ -149,7 +173,7 @@
   <!-- 8 · 3D: DESENROLLAR -->
   <section class="diapo" data-titulo="3D · Desenrollar"
     data-notas="Para medir, desenrollamos la banda: cada punto del 3D pasa a un mapa plano, como si la rueda rodara sobre la mesa. (Arrastra el divisor.) A la izquierda el color real; a la derecha la profundidad en falso color: las ranuras se ven al instante. (Pulsa sobre una ranura.) Esto pregunta en directo a nuestra API cuántos milímetros hay en ese punto.">
-    <header class="cab"><span class="num">07</span><h2>Desenrollamos la rueda</h2><span class="pts nuevo">EXTRA</span></header>
+    <header class="cab"><span class="num">08</span><h2>Desenrollamos la rueda</h2><span class="pts nuevo">EXTRA</span></header>
     <div class="comparar entra" id="comparar">
       <img id="cmp-b" alt="Profundidad de la banda desarrollada">
       <div class="cmp-a" id="cmp-a-caja"><img id="cmp-a" alt="Color real de la banda desarrollada"></div>
@@ -165,31 +189,6 @@
       <button class="boton-p" data-capa="vida" type="button">Vida consumida</button>
     </div>
     <p class="pie" id="cmp-pie">Pulsa sobre la imagen: mm en ese punto</p>
-  </section>
-
-  <!-- 9 · 3D: DESDE CERO -->
-  <section class="diapo oscura" data-titulo="3D · Desde cero"
-    data-notas="Y lo hemos hecho desde cero. Sin IA y sin librerías 3D: solo numpy y OpenCV. Leemos el GLB y el OBJ con código propio. Encontramos el eje de la rueda con una idea geométrica: en una superficie de revolución, todas las normales cortan el eje. Lo afinamos con un optimizador que también hemos escrito nosotros. Luego desenrollamos, tapamos las ranuras con un cierre morfológico para tener la superficie de rodadura, y medimos cada ranura a lo largo de toda la vuelta. Para comprobarlo, generamos un neumático sintético con ranuras de 3, 5, 5 y 2 mm: el error es menor de 0,35 mm.">
-    <header class="cab"><span class="num">08</span><h2>Hecho desde cero</h2><span class="pts nuevo">0 IA · 0 librerías 3D</span></header>
-    <div class="tubo" id="tubo">
-      <div class="etapa entra"><i>1</i><b>Lector propio</b><span>GLB · OBJ · PLY · STL</span></div>
-      <div class="etapa entra"><i>2</i><b>Eje por las normales</b><span>superficie de revolución + Nelder-Mead propio</span></div>
-      <div class="etapa entra"><i>3</i><b>Desenrollar</b><span>(ancho, vuelta, radio)</span></div>
-      <div class="etapa entra"><i>4</i><b>Superficie de rodadura</b><span>cierre morfológico</span></div>
-      <div class="etapa entra"><i>5</i><b>Ranuras</b><span>a lo largo de toda la vuelta</span></div>
-      <div class="etapa entra"><i>6</i><b>Zonas + diagnóstico</b><span>presión · alineación</span></div>
-    </div>
-    <div class="dos ajustado">
-      <div class="perfil-caja entra">
-        <h3>Corte real de la banda <small id="perfil-nombre"></small></h3>
-        <svg id="perfil-svg" viewBox="0 0 640 200" aria-label="Profundidad de lado a lado de la banda"></svg>
-      </div>
-      <div class="cifras">
-        <div class="cifra entra"><b class="contar" data-hasta="0.35" data-dec="2" data-pre="&lt; ">0</b><span>mm de error con un neumático sintético conocido</span></div>
-        <div class="cifra entra"><b class="contar" data-hasta="7">0</b><span>imágenes en falso color por escaneo, a lo largo de toda la vuelta escaneada</span></div>
-        <div class="cifra entra"><b class="contar" data-hasta="10" data-suf="–40 s">0</b><span>por escaneo, en un portátil</span></div>
-      </div>
-    </div>
   </section>
 
   <!-- 10 · 3D: ZONAS -->
@@ -284,7 +283,7 @@
       <div class="cifra entra"><b class="contar" data-hasta="267" data-suf="">0</b><span>tests automáticos en verde</span></div>
       <div class="cifra entra"><b class="contar" data-hasta="0" data-suf="">0</b><span>números inventados: foto mala → «repite esta foto»</span></div>
       <div class="cifra entra"><b class="contar" data-hasta="3" data-pre="&lt; " data-suf=" min">0</b><span>objetivo por vehículo: 4 ruedas + vuelta de 360°</span></div>
-      <div class="cifra entra"><b>Offline</b><span>nivel 3 y 3D sin internet ni cuota de IA</span></div>
+      <div class="cifra entra"><b>Offline</b><span>la medida del nivel 3 y el 3D funcionan sin internet</span></div>
       <div class="cifra entra"><b>Arduino</b><span>semáforo físico en el mostrador</span></div>
       <div class="cifra entra"><b>Rodi</b><span>colores y tipografía de la marca</span></div>
     </div>
@@ -320,6 +319,6 @@
 <aside class="notas" id="notas" hidden><b id="notas-t"></b><p id="notas-p"></p></aside>
 <div class="guion" id="guion" hidden role="dialog" aria-label="Guion completo"><div class="guion-hoja"><button type="button" id="guion-cerrar" class="boton-p">Cerrar</button><h2>Guion de la presentación</h2><ol id="guion-lista"></ol></div></div>
 
-<script type="module" src="presentacion.js?v=5"></script>
+<script type="module" src="presentacion.js?v=6"></script>
 </body>
 </html>

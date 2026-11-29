@@ -25,7 +25,7 @@ const alEntrar = {}; // índice → función al llegar a la diapositiva
 // Índice de cada diapositiva por su título (data-titulo): no depende del orden.
 const D = (titulo) => diapos.findIndex((d) => d.dataset.titulo === titulo);
 const DI = { flanco: D("Nivel 2 · El flanco"), testigo: D("Nivel 3 · Profundidad"), rueda: D("3D · La rueda"),
-  desenrollar: D("3D · Desenrollar"), cero: D("3D · Desde cero"), zonas: D("3D · Zonas"), guia: D("Qué hacer"), n5: D("Nivel 5 · 360°") };
+  desenrollar: D("3D · Desenrollar"), zonas: D("3D · Zonas"), guia: D("Qué hacer"), n5: D("Nivel 5 · 360°") };
 
 diapos.forEach((d) => d.querySelectorAll(".entra").forEach((e, i) => e.style.setProperty("--i", i)));
 document.querySelectorAll(".tubo .etapa").forEach((e, i) => e.style.setProperty("--i", i));
@@ -556,29 +556,6 @@ alEntrar[DI.flanco] = () => {
   };
 }
 
-// ================================================================== 9 · perfil real
-alEntrar[DI.cero] = async () => {
-  const d = await buscarEscaneos();
-  const svg = $("perfil-svg");
-  if (!d.banda || svg.dataset.hecho) return;
-  svg.dataset.hecho = 1;
-  const res = d.banda;
-  $("perfil-nombre").textContent = `· ${res.nombre}`;
-  const p = res.perfil;
-  const pts = p.ancho_mm.map((x, i) => [x, p.profundidad_mm[i]]).filter(([x, y]) => y != null && x >= p.banda_desde_mm && x <= p.banda_hasta_mm);
-  if (pts.length < 3) return;
-  const W = 640, H = 200, pl = 34, pr = 10, pt = 14, pb = 26;
-  const x0 = pts[0][0], x1 = pts[pts.length - 1][0];
-  const ymax = Math.max(5, ...pts.map((q) => q[1])) * 1.1;
-  const X = (x) => pl + ((x - x0) / (x1 - x0)) * (W - pl - pr);
-  const Y = (y) => pt + (y / ymax) * (H - pt - pb);
-  const linea = pts.map(([x, y], i) => `${i ? "L" : "M"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join("");
-  const rej = [0, 2, 4, 6, 8].filter((v) => v <= ymax).map((v) => `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" class="perfil-rej"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end" class="perfil-t">${v}</text>`).join("");
-  const etiquetas = (res.ranuras || []).map((r) => `<text x="${X(r.centro_mm)}" y="${Y(r.profundidad_mm) + 16}" text-anchor="middle" class="perfil-t" style="fill:#F6D000;font-weight:700">${mm(r.profundidad_mm)} mm</text>`).join("");
-  svg.innerHTML = `${rej}<path d="${linea}L${X(x1)},${Y(0)}L${X(x0)},${Y(0)}Z" class="perfil-area"/><path d="${linea}" class="perfil-linea"/>${etiquetas}
-    <text x="${W - pr}" y="${H - 6}" text-anchor="end" class="perfil-t">de lado a lado de la banda (mm) · hondura hacia abajo</text>`;
-};
-
 // ================================================================== 10 · zonas reales
 alEntrar[DI.zonas] = async () => {
   const d = await buscarEscaneos();
@@ -716,6 +693,46 @@ alEntrar[DI.zonas] = async () => {
 }
 
 // ================================================================== arranque
+
+// ================================================================== Arduino · pantalla LCD animada
+// Mismas pantallas que la placa (hardware/rodi-semaforo/python/main.py), con datos de ejemplo.
+{
+  const VERDE = "#38d16a", AMBAR = "#ff9a1f", ROJO = "#ff4136", BLANCO = "#f2f2f2", AZUL = "#3b7bff";
+  const PANTALLAS = [
+    [AZUL, "RODI VISION", "Esperando datos"],
+    [VERDE, "DEL. IZQUIERDA", "I4,8 C4,5 E4,6"],
+    [VERDE, "DI 4,5 CORRECTO", "DESGASTE NORMAL"],
+    [AMBAR, "DEL. DERECHA", "I3,7 C3,4 E3,9"],
+    [AMBAR, "DD 3,4 PLANIFICA", "EXCESO PRESION"],
+    [ROJO, "TRAS. IZQUIERDA", "I2,4 C3,9 E4,6"],
+    [ROJO, "TI 2,4 CAMBIAR", "ALINEACION"],
+    [BLANCO, "DI:OK   DD:PLA", "TI:CAM  TD:OK"],
+  ];
+  let reloj = null, paso = 0;
+  const pintarLcd = () => {
+    const [color, l1, l2] = PANTALLAS[paso % PANTALLAS.length];
+    const lcd = $("lcd");
+    if (!lcd) return;
+    lcd.style.setProperty("--lcd", color);
+    $("lcd-1").textContent = l1;
+    $("lcd-2").textContent = l2;
+    const led = $("lcd-led");
+    if (led && paso % PANTALLAS.length === 1) { led.classList.remove("pita"); void led.offsetWidth; led.classList.add("pita"); }
+  };
+  const indice = D("Arduino");
+  alEntrar[indice] = () => {
+    clearInterval(reloj);
+    paso = 0;
+    pintarLcd();
+    reloj = setInterval(() => {
+      if (actual !== indice) return clearInterval(reloj);
+      paso++;
+      pintarLcd();
+    }, reducido ? 3500 : 2200);
+  };
+  if (actual === indice) alEntrar[indice]();
+}
+
 const inicial = parseInt(location.hash.slice(1), 10);
 diapos[0].classList.remove("activa");
 ir(Number.isFinite(inicial) ? inicial - 1 : 0);

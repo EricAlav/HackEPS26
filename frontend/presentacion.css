@@ -264,3 +264,19 @@ kbd { background: rgba(255,255,255,.15); border-radius: 5px; padding: 1px 7px; f
   .diapo { position: relative; opacity: 1; visibility: visible; transform: none; width: 100%; height: auto; aspect-ratio: 16 / 9; page-break-after: always; font-size: 11px; }
   .entra { opacity: 1; transform: none; }
 }
+
+/* --- Arduino: pantalla LCD 16x2 animada (mismos colores y textos que la placa) --- */
+.lcd-caja { display: flex; flex-direction: column; align-items: center; gap: 1em; }
+.lcd-marco { background: #0f3d1f; background: linear-gradient(#1a1a1d, #0d0d0f); padding: 1.1em; border-radius: .8em;
+  box-shadow: 0 .8em 2em rgba(0,0,0,.45), inset 0 0 0 .18em #2a2a2e; }
+.lcd { --lcd: #3b7bff; width: 17em; padding: .7em .9em; border-radius: .35em; background: var(--lcd);
+  box-shadow: 0 0 2.2em color-mix(in srgb, var(--lcd) 55%, transparent), inset 0 0 1.2em rgba(0,0,0,.25);
+  transition: background .5s, box-shadow .5s; }
+.lcd-l { font: 700 1.55em/1.35 "Courier New", ui-monospace, monospace; letter-spacing: .08em; color: rgba(10,10,12,.88);
+  white-space: pre; min-height: 1.35em; text-shadow: 0 0 1px rgba(0,0,0,.3); }
+.lcd-pie { display: flex; align-items: center; gap: .6em; color: #c9c9cc; font-size: .9em; }
+.lcd-led { width: .8em; height: .8em; border-radius: 50%; background: #444; }
+.lcd-led.pita { animation: pitido .9s ease-out; }
+@keyframes pitido { 0%, 40% { background: var(--amarillo); box-shadow: 0 0 1em var(--amarillo); } 100% { background: #444; box-shadow: none; } }
+.oscura .cadena li { background: rgba(255,255,255,.08); color: #fff; }
+.oscura .cadena li span { color: #c9c9cc; }
